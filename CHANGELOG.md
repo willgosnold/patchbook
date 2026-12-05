@@ -2,7 +2,27 @@
 
 The hand-written part of each release's notes. GitHub's generated notes list the pull requests. This file says what a user needs to know. Paste a release's section at the top of its GitHub release notes.
 
-## Unreleased
+## 0.0.4
+
+### Update skill waits on its own open pull request and fixes T3 runs
+
+Daily runs of `patchbook-update` and `patchbook-sync-pr.sh` used to open a fresh branch and pull request every day while an earlier update pull request was still waiting for a decision. Step 1 now checks for an open pull request labeled `patchbook-update` or on a `patchbook/upstream-` branch (or an unmerged `patchbook/upstream-` remote branch when `gh` is unavailable), leaves the thread active, and stops with `patchbook-update: needs you: <url> is still open` without syncing or making a worktree. Step 6 labels new update pull requests `patchbook-update` and falls back cleanly if labeling fails (#390, #194).
+
+T3 runs of the update skill now settle the thread on a no-op instead of archiving mid-turn (which aborted the stream before the status line printed and marked the run failed), launch the `delegate_task` reviewer with `mode: "async"` instead of `mode: "wait"` (which T3 caps at 45 seconds), pass absolute `$RUN_WT` paths to the reviewer, guard `git -C "$MAIN_CHECKOUT" pull --ff-only`, and use plain `git add -A` because `patchbook sync` now puts `.patchbook/last-sync.json` in `.patchbook/.gitignore` (#212, #222, #199, #234, #393).
+
+### `sync` catches up stale bases, skips superseded edits, lists conflict paths, and recovers binary edits
+
+When a live `file` edit had a `base` copy behind the current pin, `status` told you to run `sync` while `patchbook sync` returned `Nothing to do.` because the pin had not moved. `sync` now checks live `file` edits even when the upstream tree matches the pin and merges any stale edit through its journal (#377).
+
+A `file` edit on an upstream path that a later `replace` or `delete` superseded (and that no `copy` or `move` still reads) is now skipped by `sync`, `status`, and `build`, matching how copy-destination edits work (#378). `sync` now lists each conflicted path and change under its summary line (#375), and upstream binary changes to a `file` edit now update `base` and keep `ours` with a warning showing how to take upstream's file with `patchbook record`, instead of trapping `status` in an unrecoverable stale loop (#374, #396).
+
+### Inherited upstream conflict markers pass `status` and `build`, and bare CRLF markers are caught
+
+An unchanged upstream file whose own text quotes merge conflict markers used to fail `patchbook status` and `patchbook build` with `conflict marker in the output`. Output checks now compare against the upstream or `base` reference file, so markers that upstream already holds pass while newly introduced markers still fail (#360, #266). The conflict-marker pattern also matches bare CRLF lines (`<<<<<<<\r` and `>>>>>>>\r`), closing a gap in `status`, `build`, and the commit hook (#361, #395).
+
+### Commit hook ignores stray untracked files in `changes/` and handles bad UTF-8 in lock history
+
+An untracked file such as `.DS_Store` inside `.patchbook/changes/` or `.patchbook/blocks/` used to block every hooked commit. The hook now filters untracked files under those folders to files the build reads (`CHANGE.md`, `base/**/*.pb`, `ours/**/*.pb`, and `.entries`), so stray files neither block commits nor get staged (#363). Reading historical pins from `git log` for `.patchbook/upstream.lock` now decodes leniently instead of crashing with a `TypeError` when an older commit held invalid UTF-8 (#364, #394).
 
 ### A failed track can be retried, and a missing change copy gets a message
 
