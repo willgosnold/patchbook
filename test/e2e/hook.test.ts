@@ -1680,3 +1680,97 @@ for (const [name, dir, install] of [["husky", ".husky", "npx husky"], ["Vite+", 
     }
   }, TIMEOUT);
 }
+
+const MARKERS = "<<<<<<< ours\nx\n=======\ny\n>>>>>>> upstream\n";
+
+function hookTest(name: string, body: (t: Case) => void): void {
+  test(name, () => {
+    const t = new Case();
+    try {
+      body(t);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+}
+
+hookTest("the hook commits a synced conflict when an older upstream.lock is not valid UTF-8", (t) => {
+  const fork = forkWith(t, { "doc.md": `intro\n${MARKERS}middle\nend\n` });
+  fork.write("doc.md", "Intro\nmiddle\nEND-ours\n");
+  sh(["git", "commit", "-qam", "drop the example"], { cwd: fork.path, env: { ...withHook(t), PATCHBOOK_INTENT: "Drop the example." } });
+  const lock = join(fork.path, ".patchbook/upstream.lock");
+  const valid = readFileSync(lock);
+  writeFileSync(lock, Buffer.from([0xff, 0xfe, 0x20, 0x6a, 0x75, 0x6e, 0x6b, 0x0a]));
+  sh(["git", "add", "-A"], { cwd: fork.path });
+  sh(["git", "commit", "-qm", "corrupt the lock"], { cwd: fork.path, env: t.env });
+  writeFileSync(lock, valid);
+  const up = new Repo(join(t.tmp, "upstream"));
+  up.write("doc.md", `intro\n${MARKERS}middle\nEND-theirs\n`);
+  up.commit("reword the end");
+  t.pb(["sync"], { cwd: fork.path });
+  sh(["git", "add", "-u"], { cwd: fork.path });
+  const commit = sh(["git", "commit", "-qm", "Sync upstream"], { cwd: fork.path, env: withHook(t), check: false });
+  expect(commit.stderr).not.toContain("TypeError");
+  expect(commit.stderr).not.toMatch(/\n\s+at /);
+  expect(commit.stderr).toContain(".patchbook/changes/drop-the-example/ours/doc.md.pb");
+});
+
+function shoutFork(t: Case): Repo {
+  const fork = forkWith(t, {});
+  fork.write("app.txt", "one\nTWO\n");
+  sh(["git", "commit", "-qam", "shout"], { cwd: fork.path, env: { ...withHook(t), PATCHBOOK_INTENT: "Shout two." } });
+  return fork;
+}
+
+const JUNK = [".patchbook/blocks/.DS_Store", ".patchbook/changes/.DS_Store", ".patchbook/changes/shout-two/.DS_Store", ".patchbook/changes/shout-two/ours/.DS_Store"];
+
+hookTest("untracked files the build does not read in changes/ and blocks/ do not stop a commit and stay untracked", (t) => {
+  const fork = shoutFork(t);
+  for (const p of JUNK) fork.write(p, "junk\n");
+  fork.write("other.txt", "other\n");
+  sh(["git", "add", "other.txt"], { cwd: fork.path });
+  sh(["git", "commit", "-qm", "other"], { cwd: fork.path, env: withHook(t) });
+  expect(committedFiles(fork)).toContain("other.txt");
+  expect(committedFiles(fork).filter((p) => JUNK.includes(p))).toEqual([]);
+  expect(sh(["git", "status", "--porcelain", "-uall"], { cwd: fork.path }).stdout).toBe(JUNK.map((p) => `?? ${p}\n`).join(""));
+});
+
+hookTest("a recorded edit commits without taking untracked files the build does not read", (t) => {
+  const fork = shoutFork(t);
+  for (const p of JUNK) fork.write(p, "junk\n");
+  fork.write("app.txt", "ONE\nTWO\n");
+  sh(["git", "commit", "-qam", "shout one"], { cwd: fork.path, env: { ...withHook(t), PATCHBOOK_INTENT: "Shout one." } });
+  expect(committedFiles(fork).filter((p) => JUNK.includes(p))).toEqual([]);
+  expect(committedFiles(fork).some((p) => p.startsWith(".patchbook/changes/"))).toBe(true);
+  expect(sh(["git", "status", "--porcelain", "-uall"], { cwd: fork.path }).stdout).toBe(JUNK.map((p) => `?? ${p}\n`).join(""));
+});
+
+for (const [name, path] of [
+  ["a CHANGE.md", ".patchbook/changes/other/CHANGE.md"],
+  ["a copy in ours", ".patchbook/changes/shout-two/ours/extra.txt.pb"],
+  ["a copy in base", ".patchbook/changes/shout-two/base/extra.txt.pb"],
+  ["an entries file", ".patchbook/blocks/extra.md.entries"],
+] as const) {
+  hookTest(`an untracked ${name} the build reads still stops a commit`, (t) => {
+    const fork = shoutFork(t);
+    fork.write(path, "x\n");
+    fork.write("other.txt", "other\n");
+    sh(["git", "add", "other.txt"], { cwd: fork.path });
+    const head = sh(["git", "rev-parse", "HEAD"], { cwd: fork.path }).stdout;
+    const commit = sh(["git", "commit", "-qm", "other"], { cwd: fork.path, env: withHook(t), check: false });
+    expect(commit.code).not.toBe(0);
+    expect(commit.stderr).toContain(`the patchbook has changes that aren't in this commit:\n  ${path}\n`);
+    expect(sh(["git", "rev-parse", "HEAD"], { cwd: fork.path }).stdout).toBe(head);
+  });
+}
+
+hookTest("a modified tracked file in changes/ still stops a commit", (t) => {
+  const fork = shoutFork(t);
+  const ours = ".patchbook/changes/shout-two/ours/app.txt.pb";
+  fork.write(ours, `${fork.read(ours)}edit\n`);
+  fork.write("other.txt", "other\n");
+  sh(["git", "add", "other.txt"], { cwd: fork.path });
+  const commit = sh(["git", "commit", "-qm", "other"], { cwd: fork.path, env: withHook(t), check: false });
+  expect(commit.code).not.toBe(0);
+  expect(commit.stderr).toContain(`the patchbook has changes that aren't in this commit:\n  ${ours}\n`);
+});

@@ -188,7 +188,7 @@ export class Upstream {
 
   pastPins(): string[] {
     const log = spawn(["git", "log", "-m", "--first-parent", "-p", "-U0", "--format=", "--", `${PB}/upstream.lock`], { cwd: this.book.root });
-    return log.code === 0 ? Array.from(decode(log.stdout).matchAll(/^[-+]\s*"commit": "([0-9a-f]{40})"/gm), (m) => m[1]!) : [];
+    return log.code === 0 ? Array.from(decodeReplace(log.stdout).matchAll(/^[-+]\s*"commit": "([0-9a-f]{40})"/gm), (m) => m[1]!) : [];
   }
 
   mergedPastPin(): Merged[] {
