@@ -36,5 +36,5 @@ Preconditions:
 ## Gotchas
 
 - `check` exits 10 when upstream moved. That's not a failure, so don't stop on a non-zero exit there.
-- `.patchbook/last-sync.json` is left untracked. `git commit -a` doesn't add it, which is fine.
+- `patchbook sync` adds `.patchbook/last-sync.json` to `.patchbook/.gitignore`, so `git status` doesn't list it and `git add -A` doesn't stage it. Never force-add it.
 - A fresh clone of the fork can't read upstream after the first sync and commit, because the pin isn't in the fork's history (#2). The sandbox's single checkout hides this. Cloning the fork into a second folder shows it.
