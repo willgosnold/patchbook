@@ -559,11 +559,20 @@ function printHookStatus(book: Book): void {
   say(`hook.enabled: ${enabled ? "on" : "off"} (${source})\ngit runs: ${runs ?? "nothing"}\ncalls patchbook: ${calls ? "yes" : "no"}${where}\n${advice ?? ""}`);
 }
 
+/** Whether the build reads an untracked file. It reads only a change's `CHANGE.md` and the `.pb` copies in its `base` and `ours`, and the `.entries` files in `blocks/`, so a stray `.DS_Store` beside them is not an input. */
+function readByBuild(p: string): boolean {
+  if (!p.startsWith(`${PB}/`)) return true;
+  const [dir, , ...inChange] = p.slice(PB.length + 1).split("/");
+  if (dir === "blocks") return p.endsWith(".entries");
+  if (dir !== "changes") return true;
+  return inChange.join("/") === "CHANGE.md" || ((inChange[0] === "base" || inChange[0] === "ours") && inChange.length > 1 && p.endsWith(".pb"));
+}
+
 function unstaged(root: string, paths: string[]): string[] {
   if (!paths.length) return [];
   git(["update-index", "-q", "--refresh"], { cwd: root });
   const listed = (args: string[]) => decode(run(["git", "--literal-pathspecs", ...args, "--", ...paths], { cwd: root })).split("\0");
-  return [...new Set([...listed(["diff-files", "--name-only", "-z"]), ...listed(["ls-files", "-z", "-o", "--exclude-standard"])].filter(Boolean))].sort(byCodePoint);
+  return [...new Set([...listed(["diff-files", "--name-only", "-z"]), ...listed(["ls-files", "-z", "-o", "--exclude-standard"]).filter(readByBuild)].filter(Boolean))].sort(byCodePoint);
 }
 
 const inRepoTarget = (p: string): boolean => p !== "." && p !== ".." && !p.startsWith("../") && p !== ".git" && !p.startsWith(".git/");
