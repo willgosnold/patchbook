@@ -2479,15 +2479,19 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   });
 
-  forkTest("status flags a conflict marker in any output file", (t) => {
+  forkTest("status flags added conflict markers in output and ignores unchanged upstream or inline ones", (t) => {
     t.up.write("docs/merge.md", "é\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n");
     t.up.write("docs/inline.md", "a <<<<<<< b and c >>>>>>> d\n");
     t.up.commit("markers");
     t.pb(["sync"], { cwd: t.fork.path });
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.write("docs/added.md", "new\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n");
+    t.pb(["record", "added-markers", "--intent", "Add conflict markers."], { cwd: t.fork.path });
     const status = t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout;
-    expect(status).toContain("conflict  docs/merge.md: conflict marker in the output\n");
+    expect(status).toContain("conflict  docs/added.md: conflict marker in the output\n");
+    expect(status).not.toContain("docs/merge.md");
     expect(status).not.toContain("docs/inline.md");
-    expect(status).toContain("; 1 conflict\n");
   });
 
   forkTest("status flags the files a check or the block terms hook matches", (t) => {

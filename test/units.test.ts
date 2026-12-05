@@ -14,7 +14,7 @@ const sandbox = mkdtempSync(join(tmpdir(), "units"));
 const ambientConfigHome = process.env["XDG_CONFIG_HOME"];
 process.env["XDG_CONFIG_HOME"] = join(sandbox, "config");
 
-const { applyStructure, describe: describeProblem, parseBuildLock } = await import("../src/assemble.ts");
+const { applyStructure, describe: describeProblem, hasConflictMarker, parseBuildLock } = await import("../src/assemble.ts");
 const { blockHash, blocksOf, blockSpans, checkEntry, formatEntry, nearest, parsePlaceholders, readEntries, Rules } = await import("../src/blocks.ts");
 const { Book, globRe, lockText, parseLock, refuseFoldedUpstream, refuseNestedGit, unsafeVendor } = await import("../src/book.ts");
 const { Change, editText, formatChange, parseChange } = await import("../src/changes.ts");
@@ -848,6 +848,26 @@ describe("formats", () => {
 
     test("a path that only looks like a marker is still an entry", () => {
       expect([...parseBuildLock(line("100644", "a", "======= x") + line("100644", "b", "<<<<<<<x"))].map(([path]) => path)).toEqual(["======= x", "<<<<<<<x"]);
+    });
+  });
+
+  describe("hasConflictMarker", () => {
+    test.each([
+      ["<<<<<<<\n", true],
+      [">>>>>>>\n", true],
+      ["<<<<<<<\r\n", true],
+      [">>>>>>>\r\n", true],
+      ["<<<<<<<\r", true],
+      [">>>>>>>\r", true],
+      ["<<<<<<< ours\n", true],
+      [">>>>>>> theirs\r\n", true],
+      ["<<<<<<<foo\n", false],
+      ["<<<<<<<foo\r\n", false],
+      ["<<<<<<<\rfoo\n", false],
+      ["<<<<<<<\r\r\n", false],
+      ["a <<<<<<< b\n", false],
+    ])("checks %j as %s", (text, expected) => {
+      expect(hasConflictMarker(text)).toBe(expected);
     });
   });
 
