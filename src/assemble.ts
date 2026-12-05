@@ -74,7 +74,7 @@ export type Assembly = {
 
 type Sink = { problems: Problem[]; used: Map<string, Set<string>>; unmatched: Map<string, Unmatched[]>; applied: Set<string> };
 
-const CONFLICT = /^(?:<{7}|>{7})(?: |$)/;
+const CONFLICT = /^(?:<{7}|>{7})(?: |\r?$)/;
 /** A line that starts with a conflict marker. Only `\n` ends a line. */
 export const hasConflictMarker = (text: string) => text.split("\n").some((line) => CONFLICT.test(line));
 const markerLines = (text: string) => text.split("\n").filter((line) => CONFLICT.test(line)).length;
@@ -340,8 +340,12 @@ export function assemble(book: Book): Assembly {
   if (book.hooks.check) problems.push(...book.hooks.check(new Map(Array.from(out, ([p, f]) => [p, f.data]))));
   forgetBlobOids();
   for (const [p, { data, mode }] of out) {
-    if (mode !== LINK && mayHoldMarker(data) && isText(data) && hasConflictMarker(decode(data))) {
-      problems.push({ problem: "conflict", file: p, detail: "conflict marker in the output" });
+    if (mode !== LINK && mayHoldMarker(data) && isText(data)) {
+      const src = selected.get(p);
+      const ref = src?.kind === "up" ? upstream.get(src.path) ?? null : src ? byName.get(src.change)?.file("base", src.path) ?? null : null;
+      if (addsConflictMarker(decode(data), textOf(ref))) {
+        problems.push({ problem: "conflict", file: p, detail: "conflict marker in the output" });
+      }
     }
   }
   const build = (src: Source, at: string) => buildAt(src, at, { problems: [], used: new Map(), unmatched: new Map(), applied: new Set() });
