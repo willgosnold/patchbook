@@ -1657,3 +1657,121 @@ test("commit records a hand edit in a fork cloned with the skill", () => {
     t.cleanup();
   }
 }, TIMEOUT);
+
+const DESIGN = read(join(import.meta.dir, "../../DESIGN.md"));
+
+function designScript(marker: string, path: string): string {
+  const from = DESIGN.indexOf(marker);
+  expect(from).toBeGreaterThan(-1);
+  const start = DESIGN.indexOf("```sh\n", from) + "```sh\n".length;
+  writeFileSync(path, DESIGN.slice(start, DESIGN.indexOf("\n```", start) + 1));
+  return path;
+}
+
+/** A gh CLI that keeps pull requests in `$GH_STATE/prs.json`, logs each call to `$GH_STATE/calls.log`, and runs `--jq` with jq. */
+const FAKE_GH = String.raw`#!/bin/sh
+printf '%s\n' "$*" >> "$GH_STATE/calls.log"
+prs="$GH_STATE/prs.json"
+cmd="$1 $2"
+shift 2
+state=open label= filter=.
+while [ $# -gt 0 ]; do
+  case $1 in
+    --state) state=$2 ;;
+    --label) label=$2 ;;
+    --jq) filter=$2 ;;
+  esac
+  shift
+done
+case $cmd in
+  "pr list") jq -c --arg s "$state" --arg l "$label" '[.[] | select(.state == $s and ($l == "" or any(.labels[]; .name == $l)))]' "$prs" | jq -r "$filter" ;;
+  "pr create")
+    jq --arg h "$(git rev-parse --abbrev-ref HEAD)" --arg l "$label" '. + [{url: "https://github.com/o/r/pull/\(length + 1)", state: "open", headRefName: $h, labels: (if $l == "" then [] else [{name: $l}] end)}]' "$prs" > "$prs.new"
+    mv "$prs.new" "$prs" ;;
+  "label create") ;;
+  *) echo "fake gh: $cmd" >&2; exit 1 ;;
+esac
+`;
+
+function syncPrCase(t: Case, prs: object[]) {
+  const up = new Repo(join(t.tmp, "upstream"));
+  up.write("app.txt", "one\ntwo\n");
+  up.commit("start");
+  t.pb(["clone", up.path, "fork"], { cwd: t.tmp });
+  const fork = new Repo(join(t.tmp, "fork"));
+  const origin = join(t.tmp, "origin.git");
+  sh(["git", "init", "-q", "--bare", origin], { cwd: t.tmp });
+  sh(["git", "remote", "add", "origin", origin], { cwd: fork.path });
+  sh(["git", "push", "-q", "origin", "main"], { cwd: fork.path });
+  up.write("app.txt", "one\ntwo\nthree\n");
+  up.commit("move");
+  const state = join(t.tmp, "gh");
+  mkdirSync(state);
+  writeFileSync(join(state, "prs.json"), JSON.stringify(prs));
+  writeFileSync(join(state, "calls.log"), "");
+  writeFileSync(join(t.tmp, "bin", "gh"), FAKE_GH);
+  chmodSync(join(t.tmp, "bin", "gh"), 0o755);
+  const script = designScript("`patchbook-sync-pr.sh` does that", join(t.tmp, "patchbook-sync-pr.sh"));
+  return {
+    fork,
+    run: () => sh(["sh", script], { cwd: fork.path, check: false, env: { ...t.env, GH_STATE: state } }),
+    creates: () => read(join(state, "calls.log")).split("\n").filter((line) => line.startsWith("pr create")),
+    pushed: () => sh(["git", "for-each-ref", "--format=%(refname:short)", "refs/heads/patchbook/"], { cwd: origin }).stdout.split("\n").filter(Boolean),
+  };
+}
+
+test("patchbook-sync-pr.sh opens one labeled pull request and waits while it is open", () => {
+  const t = new Case();
+  try {
+    const c = syncPrCase(t, [{ url: "https://github.com/o/r/pull/1", state: "open", headRefName: "feature", labels: [{ name: "bug" }] }]);
+    const first = c.run();
+    expect(first.code).toBe(0);
+    expect(c.creates()).toEqual([expect.stringContaining("--label patchbook-update")]);
+    expect(c.pushed()).toEqual([expect.stringMatching(/^patchbook\/upstream-\d{8}-\d{6}$/)]);
+
+    sh(["git", "switch", "-q", "main"], { cwd: c.fork.path });
+    const second = c.run();
+    expect(second.code).toBe(0);
+    expect(second.stdout).toContain("An update pull request is still open.");
+    expect(c.creates()).toHaveLength(1);
+    expect(c.pushed()).toHaveLength(1);
+    expect(sh(["git", "branch", "--show-current"], { cwd: c.fork.path }).stdout).toBe("main\n");
+    expect(sh(["git", "status", "--porcelain"], { cwd: c.fork.path }).stdout).toBe("");
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+test("patchbook-sync-pr.sh waits on an open unlabeled pull request from an update branch", () => {
+  const t = new Case();
+  try {
+    const c = syncPrCase(t, [{ url: "https://github.com/o/r/pull/4", state: "open", headRefName: "patchbook/upstream-20261101-061700", labels: [] }]);
+    const r = c.run();
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("An update pull request is still open.");
+    expect(c.creates()).toEqual([]);
+    expect(c.pushed()).toEqual([]);
+    expect(sh(["git", "status", "--porcelain"], { cwd: c.fork.path }).stdout).toBe("");
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+test("patchbook-update.sh passes only when the agent exits 0 and ends up to date or merged", () => {
+  const t = new Case();
+  try {
+    const repo = join(t.tmp, "my repo");
+    mkdirSync(repo);
+    const script = join(t.tmp, "patchbook-update.sh");
+    writeFileSync(script, readFileSync(designScript("`patchbook-update.sh` runs the skill", script), "utf8").replace("/path/to/repo", repo));
+    writeFileSync(join(t.tmp, "bin", "claude"), `#!/bin/sh\npwd > "${t.tmp}/cwd"\nprintf '%b' "$FAKE_OUT"\nexit "$FAKE_CODE"\n`);
+    const run = (out: string, code: number) => sh(["sh", script], { cwd: t.tmp, check: false, env: { ...t.env, FAKE_OUT: out, FAKE_CODE: String(code) } }).code;
+    expect(run("Synced.\\n`patchbook-update: up to date`\\n", 0)).toBe(0);
+    expect(read(join(t.tmp, "cwd"))).toBe(`${repo}\n`);
+    expect(run("Synced.\\npatchbook-update: merged  \\n", 0)).toBe(0);
+    expect(run("Synced.\\npatchbook-update: merged\\n", 1)).toBe(1);
+    expect(run("patchbook-update: needs you: https://github.com/o/r/pull/2 is still open\\n", 0)).toBe(1);
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);

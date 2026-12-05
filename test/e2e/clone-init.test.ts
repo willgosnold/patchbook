@@ -128,6 +128,10 @@ test("clone and init point to the scheduled updates section", () => {
       expect(out).toContain('"Use the patchbook-update skill."');
       expect(out).not.toContain("T3 scheduled task");
     }
+    const anchor = /github\.com\/willgosnold\/patchbook#([\w-]+)/.exec(cloned)![1]!;
+    const headings = read(resolve(import.meta.dir, "../../README.md")).split("\n").filter((line) => /^#+ /.test(line));
+    const slugs = headings.map((line) => line.replace(/^#+ /, "").toLowerCase().replace(/[^\w\- ]/g, "").replaceAll(" ", "-"));
+    expect(slugs).toContain(anchor);
   } finally {
     t.cleanup();
   }

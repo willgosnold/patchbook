@@ -392,11 +392,11 @@ Problem kinds: missing, orphan, conflict, gone, stale, invalid, placeholder, lea
 
 This repo ships a `patchbook-update` skill, built into the `patchbook` binary. `patchbook clone` and `init` write it to `.agents/skills/patchbook-update/`, which Codex reads, and link `.claude/skills/patchbook-update` to it for Claude Code (`start.agents` chooses the agents). In a fork, `clone` and `init` record it as the `patchbook-update-skill` change, since anything not upstream is a change. `patchbook skill install` writes this binary's copy into an existing repo, and in a fork records it in the same change, leaving any other waiting edits for `patchbook record`. It refuses to replace a skill file or link that differs from the shipped copy unless HEAD holds the same bytes up to `\r\n` line endings, in a file with no NUL byte, so a customization is committed first. A file may differ from HEAD's blob only in line endings (`\r\n` against `\n`), which covers `eol` and every `core.autocrlf` mode, and a link's target must match exactly. No git conversion runs in the comparison, so a path whose clean filter or `working-tree-encoding` rewrites bytes other than line endings is refused even when committed, and a filter cannot hide disk text from it. An uncommitted edit, an untracked or ignored file HEAD lacks, and an edit hidden with `--skip-worktree` or `--assume-unchanged` are all refused. A file HEAD holds with the same content is kept even when git ignores it. When a path is refused because it holds a customization, `clone` and `init` write nothing at any skill path and finish with a note instead of an error. A folder at a skill path is a broken layout, not a customization. `clone`, `init` and `skill install` share one check and one message for it: the skill is not installed, the message names the folder and says to move it, and the command exits 1. `clone` and `init` first finish everything else, so the repo is a complete patchbook without the skill, and `patchbook skill install` writes the skill once the folder is gone. In a fork whose upstream holds the folder, `skill install` also refuses until the folder's removal is recorded, by a commit or `patchbook record`. When a write fails (a read-only folder, a file where a folder should go), `clone` and `init` print what they couldn't do and where, with the system's reason and no errno code, and finish. It never writes through a symlink on the way to a skill path, and refuses when one is there, except a `.claude/skills` link to `.agents/skills`, which already is the skill folder. Each adapted repo runs "Use the patchbook-update skill." every day from a scheduler: a T3 Code scheduled task, cron with `claude -p` or `codex exec`, or a CI job. The skill tells what the agent offers from the tools it has: T3's thread tools, a subagent tool and pull request linking. Where a tool is missing, or it can't tell, it takes the path without that tool. It never waits for an answer, and it ends every run with a line a scheduler can read: `patchbook-update: up to date`, `merged`, `needs you: <the decision>` or `failed: <the error>`. A repo with no agent can run `patchbook check` and `sync` from a job that opens a pull request for a person, as [Scheduled updates](#scheduled-updates) shows. The skill:
 
-1. Upgrades patchbook the way it was installed, if it can tell, then runs `patchbook check`. If no upstream has moved, it archives the thread when it has thread tools, and stops.
+1. Upgrades patchbook the way it was installed, if it can tell. Then it looks for update work an earlier run left waiting: with `gh`, an open pull request labeled `patchbook-update` or on a `patchbook/upstream-` branch, and without `gh`, a pushed `patchbook/upstream-` branch that `main` doesn't hold. If it finds one, it doesn't sync, makes no worktree or branch, leaves the thread active, and ends with `patchbook-update: needs you: <the newest pull request or branch> is still open`, so daily runs never stack pull requests for one decision. If none is open, it says so in its reply when the last `patchbook-update` pull request was closed without merging, and carries on. Then it runs `patchbook check`. If no upstream has moved, it settles the thread when it has thread tools, and stops. It settles rather than archives, since archiving ends the turn before the last line prints, and T3 then marks the run failed.
 2. Makes its own worktree and branch from `origin/main` on every run, T3 included, outside the repo under `~/.cache/patchbook/worktrees/`. It never works in or removes the checkout it starts in, even a linked worktree, so the run never changes or removes a checkout someone uses. Runs `patchbook sync`, asks before any commit if it fails, removes its worktree and ends the run as step 1 does if it pinned nothing, and commits the sync on its own. From then on it reads only the reports of the upstreams `patchbook sync` pinned, which can include one that moved after `patchbook check`. It takes only the problems from `patchbook status --json`, not its copy of the reports, and uses `patchbook upstream --diff` only for an upstream the sync pinned. Every commit it makes skips the pre-commit hook (`PATCHBOOK_HOOK=0`), since in a fork the hook records unstaged and untracked files and hand edits to the output into whatever commit runs.
 3. Resolves each problem from the change's intent and the repo's guide (`guide` in the config). One commit per change.
-4. Deletes scratch files it or a test wrote, and asks if a file in the output or a vendored copy was edited by hand. Then commits each other change left in the worktree on its own, never `.patchbook/last-sync.json`, or asks if it can't tell what one is. Builds, the run's only build, and commits what the build wrote. Then runs the `test` from the config on `origin/main`, which is a command or an instruction file for the agent, and asks if it can't read that file there. After each test run it deletes every untracked file that isn't ignored, except `.patchbook/last-sync.json`, since only the test can have left one. It makes at most two attempts to fix a failing test, each changing what the test checks, never the test, its scripts or its fixtures. It commits each test fix on its own, then builds and tests again.
-5. Starts a review in a fresh subagent. With T3's `delegate_task` it runs on another provider's model when T3 can run one, otherwise on the same model. With another agent's subagent tool it runs on that agent's model. With no subagent tool, the skill reviews the work itself in a separate pass. The reviewer gets each intent, the upstream change, and our result, and says per change whether the result meets the intent, and once whether upstream added anything that should have been handled. A change or question with no verdict counts as a fail. It waits up to an hour for the verdict before step 6, and a review that times out or stops on a question counts as a fail. Such a fail finds nothing to fix, so it commits nothing before the next round. It commits each review fix on its own, then builds and tests again. At most two rounds.
+4. Deletes scratch files it or a test wrote, and asks if a file in the output or a vendored copy was edited by hand. Then commits each other change left in the worktree on its own, never `.patchbook/last-sync.json`, or asks if it can't tell what one is. Builds, the run's only build, and commits what the build wrote. Then runs the `test` from the config on `origin/main`, which is a command or an instruction file for the agent, and asks if it can't read that file there. After each test run it deletes every untracked file that isn't ignored, since only the test can have left one. `patchbook sync` adds `.patchbook/last-sync.json` to `.patchbook/.gitignore`, so the run never stages or deletes it. It makes at most two attempts to fix a failing test, each changing what the test checks, never the test, its scripts or its fixtures. It commits each test fix on its own, then builds and tests again.
+5. Starts a review in a fresh subagent. With T3's `delegate_task` it runs on another provider's model when T3 can run one, otherwise on the same model. With another agent's subagent tool it runs on that agent's model. With no subagent tool, the skill reviews the work itself in a separate pass. The reviewer gets each intent, the upstream change, and our result, with every file named by its absolute path in the run's worktree and the rule to run every command there, so it never reads the old pin in the checkout the run started in. It says per change whether the result meets the intent, and once whether upstream added anything that should have been handled. A change or question with no verdict counts as a fail. The skill goes on to step 6 only after the verdict. With `delegate_task` it starts the reviewer with `mode: "async"` and ends its turn until the reviewer's completion wakes it, since T3 caps `mode: "wait"` at 45 seconds. With another agent's tool it runs the reviewer in the foreground. A review that stops on a question counts as a fail. Such a fail finds nothing to fix, so it commits nothing before the next round. It commits each review fix on its own, then builds and tests again. At most two rounds.
 6. If, on the commit it pushes, `patchbook status` and `patchbook build` exit 0 and `git status --porcelain --untracked-files=no` prints nothing after the build, and the sync was clean or the test command on `origin/main` exited 0, pushes its branch to `main`, runs the config's `deploy`, removes the worktree and branch it made (without `--force`, keeping them if git refuses), and ends with a short summary, reporting a failed deploy as a failure, settling the thread when it has thread tools. The sync was clean when the report of each upstream `patchbook sync` pinned has an empty `replacedUpstreamChanged`, step 3 found nothing to handle, nothing came after the sync commit but files the build wrote, and the rebase brought in no commits.
 
 It stops and asks instead of merging when:
@@ -414,7 +414,7 @@ It stops and asks instead of merging when:
 - the only fix for a failing test changes the test, its scripts or its fixtures;
 - the final rebase fails, which it aborts.
 
-Then it keeps its worktree and, if it has committed anything, pushes its branch and opens a pull request with `gh` when it can, linked to the thread in T3. It never waits for the answer. It ends with `patchbook-update: needs you: <the decision>`, which in T3 leaves the thread active, in your inbox.
+Then it keeps its worktree and, if it has committed anything, pushes its branch and opens a pull request labeled `patchbook-update` with `gh` when it can, linked to the thread in T3. It creates the label if it is missing, and opens the pull request without it if that fails. Step 1 of every later run waits until that pull request is merged or closed. It never waits for the answer. It ends with `patchbook-update: needs you: <the decision>`, which in T3 leaves the thread active, in your inbox.
 
 ### Scheduled updates
 
@@ -426,14 +426,16 @@ The skill runs in any agent that reads `.agents/skills/` or `.claude/skills/`. C
 
 An unattended agent has to commit, push and run your test command with no one to approve each step, so the script turns permission prompts off. Run it only on a machine and in a repo where you accept that.
 
-`patchbook-update.sh` runs the skill and exits 1 unless the run ended up to date or merged:
+`patchbook-update.sh` runs the skill and exits 1 unless the agent exited 0 and the run ended up to date or merged. It ignores backticks and spaces around the last line:
 
 ```sh
 #!/bin/sh
-cd /path/to/repo || exit 1
+cd "/path/to/repo" || exit 1
 out=$(claude -p "Use the patchbook-update skill." --permission-mode bypassPermissions)
+code=$?
 printf '%s\n' "$out"
-case $(printf '%s\n' "$out" | tail -n 1) in
+[ "$code" = 0 ] || exit 1
+case $(printf '%s\n' "$out" | tail -n 1 | tr -d '`' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//') in
   "patchbook-update: up to date" | "patchbook-update: merged") exit 0 ;;
   *) exit 1 ;;
 esac
@@ -446,11 +448,16 @@ PATH=/home/you/.local/bin:/usr/local/bin:/usr/bin:/bin
 17 6 * * * /path/to/patchbook-update.sh >> /home/you/patchbook-update.log 2>&1
 ```
 
-Without an agent, nothing can repair a change or decide to merge, but a job can still take upstream's update and hand it to you. `patchbook-sync-pr.sh` does that on a new branch, and opens a pull request with `gh`:
+Without an agent, nothing can repair a change or decide to merge, but a job can still take upstream's update and hand it to you. `patchbook-sync-pr.sh` does that on a new branch, and opens a pull request labeled `patchbook-update` with `gh`. While such a pull request, or one on a `patchbook/upstream-` branch, is still open, it does nothing and exits 0:
 
 ```sh
 #!/bin/sh
 set -e
+open=$(gh pr list --state open --limit 200 --json headRefName,labels --jq '[.[] | select((.headRefName | startswith("patchbook/upstream-")) or any(.labels[]; .name == "patchbook-update"))] | length')
+if [ "$open" != 0 ]; then
+  echo "An update pull request is still open."
+  exit 0
+fi
 code=0
 patchbook check > /dev/null || code=$?
 [ "$code" = 0 ] && exit 0
@@ -458,18 +465,19 @@ patchbook check > /dev/null || code=$?
 branch=patchbook/upstream-$(date -u +%Y%m%d-%H%M%S)
 git switch -c "$branch"
 patchbook sync
-git add -A -- . ':!.patchbook/last-sync.json'
+git add -A
 git diff --cached --quiet && exit 0
 PATCHBOOK_HOOK=0 git commit -q -m "Sync upstream"
 if body=$(patchbook status 2>&1) && body=$(patchbook build 2>&1); then
-  git add -A -- . ':!.patchbook/last-sync.json'
+  git add -A
   git diff --cached --quiet || PATCHBOOK_HOOK=0 git commit -q -m "Build"
 fi
 git push -u origin "$branch"
-gh pr create --title "Sync upstream" --body "$body"
+gh label create patchbook-update --description "Automated patchbook upstream update" --color 0E8A16 2>/dev/null || true
+gh pr create --title "Sync upstream" --body "$body" --label patchbook-update || gh pr create --title "Sync upstream" --body "$body"
 ```
 
-It needs a full clone (in GitHub Actions, `actions/checkout` with `fetch-depth: 0`), a git identity, `patchbook` installed, and `GH_TOKEN` set for `gh`. The pull request's body is what `patchbook build` printed when the update built. Otherwise it is what `patchbook status` or `patchbook build` printed when it stopped: the problems that you or an agent must repair before merging.
+It needs a full clone (in GitHub Actions, `actions/checkout` with `fetch-depth: 0`), a git identity, `patchbook` installed, and `GH_TOKEN` set for `gh`. In GitHub Actions, give the job `contents: write` to push the branch, `pull-requests: write` to open the pull request, and `issues: write` to create the label. The pull request's body is what `patchbook build` printed when the update built. Otherwise it is what `patchbook status` or `patchbook build` printed when it stopped: the problems that you or an agent must repair before merging.
 
 ## Config
 

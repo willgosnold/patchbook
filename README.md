@@ -57,7 +57,7 @@ To look at a change, run `patchbook show <change>`. To see your settings, run `p
 
 ## Scheduled updates
 
-Ask an agent in the repo to "Use the patchbook-update skill." every day, from T3 Code, cron or CI. It syncs, repairs what broke, tests, and has a second agent review the work. It merges on its own only when nothing is left broken and the update needed no repair or your tests pass. Otherwise it asks you, with a pull request when it has commits to push. [Scheduled updates](DESIGN.md#scheduled-updates) in DESIGN.md has ready-made cron and CI scripts.
+Ask an agent in the repo to "Use the patchbook-update skill." every day, from T3 Code, cron or CI. It syncs, repairs what broke, tests, and has a second agent review the work. It merges on its own only when nothing is left broken and the update needed no repair or your tests pass. Otherwise it asks you, with a pull request when it has commits to push. While that pull request is open, later runs wait for your answer and open no new one. [Scheduled updates](DESIGN.md#scheduled-updates) in DESIGN.md has ready-made cron and CI scripts.
 
 ## How it works
 
