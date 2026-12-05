@@ -112,6 +112,8 @@ function intoReserved(where: InEdit, path: string, { place, refuse }: Reserved):
   return refuse ? { problem: "invalid", ...where, detail, refuse: true } : { problem: "invalid", ...where, detail };
 }
 
+const sourceKey = (s: Source) => (s.kind === "up" ? `up\0${s.path}` : `ours\0${s.change}\0${s.path}`);
+
 /** Apply add, replace, delete, move and copy, and each `file` edit on a path upstream doesn't have, to a map of staged path to source,
  * and count the structural edits that applied. */
 export function applyStructure(
@@ -123,17 +125,21 @@ export function applyStructure(
 ): { tree: Map<string, Source>; applied: number; upstreamOf: Map<string, string>; unread: Set<string> } {
   const tree = new Map<string, Source>(Array.from(upstream.keys(), (p) => [p, { kind: "up", path: p }]));
   const upstreamOf = new Map<string, string>();
-  const placed: string[] = [];
+  const placed: [string, string][] = [];
   let applied = 0;
   for (const c of changes) {
     for (const e of c.edits) {
       if (e.kind === "file") {
-        const src = upstream.has(e.path) ? undefined : tree.get(e.path);
+        if (upstream.has(e.path)) {
+          placed.push([`${c.name}\0${e.path}`, `up\0${e.path}`]);
+          continue;
+        }
+        const src = tree.get(e.path);
         if (src?.kind !== "up") continue;
         upstreamOf.set(e.path, src.path);
         if (c.read("ours", e.path) === null) continue;
         tree.set(e.path, { kind: "ours", change: c.name, path: e.path });
-        placed.push(`${c.name}\0${e.path}`);
+        placed.push([`${c.name}\0${e.path}`, `ours\0${c.name}\0${e.path}`]);
         continue;
       }
       const where: InEdit = { file: `changes/${c.name}`, edit: editText(e) };
@@ -181,8 +187,8 @@ export function applyStructure(
       }
     }
   }
-  const read = new Set(Array.from(tree.values()).flatMap((s) => (s.kind === "ours" ? [`${s.change}\0${s.path}`] : [])));
-  return { tree, applied, upstreamOf, unread: new Set(placed.filter((k) => !read.has(k))) };
+  const read = new Set(Array.from(tree.values(), sourceKey));
+  return { tree, applied, upstreamOf, unread: new Set(placed.filter(([k, src]) => !read.has(src) && !read.has(`ours\0${k}`)).map(([k]) => k)) };
 }
 
 export function blockFiles(book: Book): string[] {
@@ -245,6 +251,10 @@ export function assemble(book: Book): Assembly {
       const up = upstream.get(e.path);
       if (!up) {
         destinations.push({ c, e });
+        continue;
+      }
+      if (unread.has(`${c.name}\0${e.path}`)) {
+        applied++;
         continue;
       }
       const copies = copiesOver(c, e.path, up);

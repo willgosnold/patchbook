@@ -195,10 +195,26 @@ function pinnedFiles(book: Book, u: Upstream): Map<string, File> {
 function destinationSources(
   book: Book, changes: readonly Change[], atPin: (u: Upstream) => ReadonlyMap<string, File>,
 ): { upstreamOf: ReadonlyMap<string, string>; unread: ReadonlySet<string> } {
-  const ends = changes.flatMap((c) => c.edits.flatMap((e) => (e.kind === "copy" || e.kind === "move" ? [e.dest] : [])));
-  if (!changes.some((c) => c.edits.some((e) => e.kind === "file" && ends.some((d) => under(e.path, d))))) return { upstreamOf: new Map(), unread: new Set() };
+  const hasFile = changes.some((c) => c.edits.some((e) => e.kind === "file"));
+  const hasStructure = changes.some((c) => c.edits.some((e) => e.kind === "copy" || e.kind === "move" || e.kind === "replace" || e.kind === "delete"));
+  if (!hasFile || !hasStructure) return { upstreamOf: new Map(), unread: new Set() };
   const upstream = new Map(book.upstreams.flatMap((u) => [...atPin(u)]));
   return applyStructure(changes, upstream, [], (p) => book.reservedHolding(p));
+}
+
+function hasStaleFileEdit(
+  book: Book, u: Upstream, changes: readonly Change[], fresh: ReadonlyMap<string, File>,
+  upstreamOf: ReadonlyMap<string, string>, unread: ReadonlySet<string>,
+): boolean {
+  return changes.some((c) => c.edits.some((e) => {
+    if (e.kind !== "file" || unread.has(`${c.name}\0${e.path}`)) return false;
+    const from = upstreamOf.get(e.path) ?? e.path;
+    if (book.upstreamFor(from) !== u) return false;
+    const theirs = fresh.get(from)?.data;
+    if (theirs === undefined) return false;
+    const base = c.read("base", e.path);
+    return base === null || !bytesEqual(theirs, base);
+  }));
 }
 
 /** Move one upstream's pin and carry every change on its files forward. Returns the report, or null. */
@@ -208,19 +224,39 @@ export function syncUpstream(book: Book, u: Upstream, ref: string | null, change
   const pin = u.pin();
   const commit = u.fetch(ref || u.branch);
   const tree = u.treeOf(commit);
-  if (tree === pin.tree) {
-    const rewrite = u.vendor !== null && (!isFolder(u.vendor) || u.vendorTree(u.vendor).tree !== tree);
-    if (rewrite) rewriteVendor(book, u, u.vendor, pin, u.files(commit), tree);
-    const rest = rewrite ? "Rewrote the vendored copy, which did not." : "Nothing to do.";
-    say(`${u.name}: upstream at ${commit.slice(0, 7)} matches the pin (tree ${tree.slice(0, 7)}). ${rest}\n`);
-    warnLeft(book, u);
-    return null;
+  const sameTree = tree === pin.tree;
+  const rewrite = sameTree && u.vendor !== null && (!isFolder(u.vendor) || u.vendorTree(u.vendor).tree !== tree);
+  let raw: Map<string, File>;
+  let old: Map<string, File>;
+  let fresh: Map<string, File>;
+  let upstreamOf: ReadonlyMap<string, string>;
+  let unread: ReadonlySet<string>;
+  if (sameTree) {
+    const finishMatched = (files?: Map<string, File>): null => {
+      if (rewrite) rewriteVendor(book, u, u.vendor!, pin, files ?? u.files(commit), tree);
+      const rest = rewrite ? "Rewrote the vendored copy, which did not." : "Nothing to do.";
+      say(`${u.name}: upstream at ${commit.slice(0, 7)} matches the pin (tree ${tree.slice(0, 7)}). ${rest}\n`);
+      warnLeft(book, u);
+      return null;
+    };
+    if (!changes.some((c) => c.edits.some((e) => e.kind === "file"))) return finishMatched();
+    raw = u.files(commit);
+    old = book.buildable(u, u.mounted(raw), false);
+    fresh = old;
+    ({ upstreamOf, unread } = destinationSources(book, changes, (x) => (x === u ? old : pinnedFiles(book, x))));
+    if (!hasStaleFileEdit(book, u, changes, fresh, upstreamOf, unread)) return finishMatched(raw);
+    if (rewrite) {
+      refuseUpstreamGit(u.name, relative(book.root, u.vendor!), raw.keys());
+      refuseUserFiles(book, u, u.vendor!, raw, false);
+    }
+  } else {
+    raw = u.files(commit);
+    if (u.vendor) refuseUpstreamGit(u.name, relative(book.root, u.vendor), raw.keys());
+    if (u.vendor) refuseUserFiles(book, u, u.vendor, pin.tree ? u.files(u.heal(pinned(u, pin))) : raw, !pin.tree);
+    old = pinnedFiles(book, u);
+    fresh = book.buildable(u, u.mounted(raw));
+    ({ upstreamOf, unread } = destinationSources(book, changes, (x) => (x === u ? old : pinnedFiles(book, x))));
   }
-  const raw = u.files(commit);
-  if (u.vendor) refuseUpstreamGit(u.name, relative(book.root, u.vendor), raw.keys());
-  if (u.vendor) refuseUserFiles(book, u, u.vendor, pin.tree ? u.files(u.heal(pinned(u, pin))) : raw, !pin.tree);
-  const old = pinnedFiles(book, u);
-  const fresh = book.buildable(u, u.mounted(raw));
   const report: SyncReport = {
     name: u.name, from: pin.commit ?? null, to: commit, upstream: upstreamDelta(old, fresh), merged: [], conflicts: [], gone: [],
     replacedUpstreamChanged: [],
@@ -232,7 +268,6 @@ export function syncUpstream(book: Book, u: Upstream, ref: string | null, change
   const missing: string[] = [];
   let copies = 0;
   const added = Array.from(fresh.keys()).filter((p) => !old.has(p));
-  const { upstreamOf, unread } = destinationSources(book, changes, (x) => (x === u ? old : pinnedFiles(book, x)));
   for (const c of changes) {
     for (const e of c.edits) {
       if (e.kind === "replace" && book.upstreamFor(e.path) === u && old.has(e.path) && !sameFile(old.get(e.path), fresh.get(e.path))) {
@@ -258,10 +293,6 @@ export function syncUpstream(book: Book, u: Upstream, ref: string | null, change
         continue;
       }
       if (!(isText(base) && isText(ours) && isText(theirs))) {
-        if (!upstreamOf.has(e.path)) {
-          report.conflicts.push({ change: c.name, path: e.path, detail: "binary file changed upstream" });
-          continue;
-        }
         writes.push({ c, side: "base", path: e.path, data: theirs });
         report.replacedUpstreamChanged.push(`${c.name}: ${e.path}`);
         kept.push({ c, path: e.path, from });
@@ -282,20 +313,29 @@ export function syncUpstream(book: Book, u: Upstream, ref: string | null, change
     throw new Fail(`can't sync ${u.name}: ${missing.join("; ")}. Restore ${copies === 1 ? "it" : "them"} (git restore, if committed), `
       + "or remove the edit from the change, then sync again. Nothing was changed.");
   }
-  journaled(book, u, pin, { commit, tree }, (j) => {
-    u.keep(commit);
-    takeVendor(u.vendor, join(j, "old"));
-    refuseMovedGit(book, u, join(j, "old"));
-    if (u.vendor) writeVendor(u, u.vendor, raw, tree);
+  const samePin = sameTree && commit === pin.commit;
+  const updateVendor = u.vendor !== null && (!sameTree || rewrite);
+  journaled(book, u, pin, samePin ? null : { commit, tree }, (j) => {
+    if (!samePin) u.keep(commit);
+    if (updateVendor) {
+      takeVendor(u.vendor, join(j, "old"));
+      refuseMovedGit(book, u, join(j, "old"));
+      writeVendor(u, u.vendor!, raw, tree);
+    }
     saveBefore(book, j, writes.map((w) => w.c.content(w.side, w.path)));
     for (const w of writes) w.c.write(w.side, w.path, w.data, w.mode);
     beforePin?.(report);
-    const lock = join(book.dir, "upstream.lock");
-    writeFileSync(join(j, "lock"), lexists(lock) ? readFileSync(lock) : "");
-    book.writeLock(u.name, commit, tree);
+    if (!samePin) {
+      const lock = join(book.dir, "upstream.lock");
+      writeFileSync(join(j, "lock"), lexists(lock) ? readFileSync(lock) : "");
+      book.writeLock(u.name, commit, tree);
+    }
   });
   say(`${u.name}: pinned ${commit.slice(0, 7)}. ${report.upstream.length} upstream files changed, `
     + `${report.merged.length} of ours merged cleanly, ${report.conflicts.length} conflicts, ${report.gone.length} gone.\n`);
+  for (const c of report.conflicts) {
+    say(`  conflict ${c.path} (change ${c.change})${"detail" in c ? `: ${c.detail}` : ""}\n`);
+  }
   for (const { c, path, lost } of unsure) {
     const why = lost === "count"
       ? "the merge would keep a different number of copies of a paragraph than the edit adds or removes, as when upstream moves a "

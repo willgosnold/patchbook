@@ -819,6 +819,23 @@ describe("applyStructure", () => {
     expect(r.tree).toEqual({ b: up("b") });
     expect(r.problems).toHaveLength(1);
   });
+
+  describe("unread", () => {
+    test("marks an upstream-path file edit unread when a later replace or delete supersedes it", () => {
+      const edit = change("edit", [{ kind: "file", path: "a" }], ["a"]);
+      const replaced = applyStructure([edit, change("over", [{ kind: "replace", path: "a" }], ["a"])], upstream("a"), [], none);
+      expect(replaced.unread).toEqual(new Set(["edit\0a"]));
+      const deleted = applyStructure([edit, change("drop", [{ kind: "delete", path: "a" }])], upstream("a"), [], none);
+      expect(deleted.unread).toEqual(new Set(["edit\0a"]));
+    });
+
+    test("keeps an upstream-path file edit read when a copy still builds from it after a replace", () => {
+      const edit = change("edit", [{ kind: "file", path: "a" }], ["a"]);
+      const over = change("over", [{ kind: "copy", path: "a", dest: "b" }, { kind: "replace", path: "a" }], ["a"]);
+      const r = applyStructure([edit, over], upstream("a"), [], none);
+      expect(r.unread).toEqual(new Set());
+    });
+  });
 });
 
 describe("formats", () => {

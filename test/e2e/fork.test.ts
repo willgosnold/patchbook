@@ -1226,7 +1226,7 @@ describe("ForkTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
-  for (const kind of ["file", "add", "replace"] as const) {
+  for (const kind of ["add", "replace"] as const) {
     forkTest(`the hook refuses markers in a ${kind} copy hidden by a later delete`, (t) => {
       t.recordFeature();
       const path = kind === "add" ? "extra.txt" : "app.txt";
@@ -5423,6 +5423,117 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
+  for (const kind of ["replace", "delete"] as const) {
+    forkTest(`a hand-written ${kind} of an upstream-path file edit skips it on sync and builds cleanly`, (t) => {
+      t.recordFeature();
+      handChange(t, "over", "Write the app by hand.", [`${kind} app.txt`], kind === "replace" ? { "app.txt": "by hand\n" } : {});
+      t.pb(["build"], { cwd: t.fork.path });
+      t.fork.commit(kind);
+      const copy = (side: string) => read(join(t.fork.path, `.patchbook/changes/feature/${side}/app.txt.pb`));
+      const copies = [copy("base"), copy("ours")];
+      upstreamApp(t, "two", "2");
+      expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 0 conflicts, 0 gone.");
+      expect([copy("base"), copy("ours")]).toEqual(copies);
+      t.pb(["build"], { cwd: t.fork.path });
+      if (kind === "replace") expect(t.fork.read("app.txt")).toBe("by hand\n");
+      else expect(existsSync(join(t.fork.path, "app.txt"))).toBe(false);
+      expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    });
+  }
+
+  forkTest("a hand-written replace over a conflicted upstream-path file edit unblocks build, status and the hook", (t) => {
+    t.recordFeature();
+    upstreamApp(t, "two", "2");
+    const sync = t.pb(["sync"], { cwd: t.fork.path });
+    expect(sync.stdout).toContain("0 of ours merged cleanly, 1 conflicts, 0 gone.\n  conflict app.txt (change feature)\n");
+    handChange(t, "over", "Write the app by hand.", ["replace app.txt"], { "app.txt": "by hand\n" });
+    sh(["git", "add", "-A"], { cwd: t.fork.path });
+    sh(["git", "commit", "-qm", "by hand"], { cwd: t.fork.path, env: withHook(t) });
+    expect(t.fork.read("app.txt")).toBe("by hand\n");
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+  });
+
+  forkTest("an upstream-path file edit stays live when a later change copies it before replacing the original", (t) => {
+    t.recordFeature();
+    handChange(t, "split", "Keep the edited app as app2 and replace app.", ["copy app.txt -> app2.txt", "replace app.txt"], { "app.txt": "by hand\n" });
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("split");
+    upstreamApp(t, "six", "SIX");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("1 of ours merged cleanly, 0 conflicts, 0 gone.");
+    t.pb(["build"], { cwd: t.fork.path });
+    expect(t.fork.read("app.txt")).toBe("by hand\n");
+    expect(t.fork.read("app2.txt")).toBe(t.up.read("app.txt").replace("two", "TWO"));
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    t.fork.commit("synced");
+    upstreamApp(t, "two", "2");
+    const conflict = t.pb(["sync"], { cwd: t.fork.path });
+    expect(conflict.stdout).toContain("0 of ours merged cleanly, 1 conflicts, 0 gone.\n  conflict app.txt (change feature)\n");
+    expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("conflict  app.txt: ours has conflict markers");
+    t.pb(["build"], { cwd: t.fork.path, code: 1 });
+  });
+
+  forkTest("sync merges a stale file edit whose base is behind the pin even when upstream has not moved", (t) => {
+    t.recordFeature();
+    const oldBase = read(join(t.fork.path, ".patchbook/changes/feature/base/app.txt.pb"));
+    const oldOurs = read(join(t.fork.path, ".patchbook/changes/feature/ours/app.txt.pb"));
+    upstreamApp(t, "six", "SIX");
+    t.pb(["sync"], { cwd: t.fork.path });
+    writeFileSync(join(t.fork.path, ".patchbook/changes/feature/base/app.txt.pb"), oldBase);
+    writeFileSync(join(t.fork.path, ".patchbook/changes/feature/ours/app.txt.pb"), oldOurs);
+    expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("stale     app.txt: its base differs from upstream at the pin; run sync");
+    const synced = t.pb(["sync"], { cwd: t.fork.path });
+    expect(synced.stdout).toContain("0 upstream files changed, 1 of ours merged cleanly, 0 conflicts, 0 gone.");
+    expect(synced.stdout).toContain("Next: patchbook status");
+    expect(reportOf(t.fork.path).merged).toEqual([{ change: "feature", path: "app.txt" }]);
+    expect(reportOf(t.fork.path).upstream).toEqual([]);
+    t.pb(["build"], { cwd: t.fork.path });
+    expect(t.fork.read("app.txt")).toBe(t.up.read("app.txt").replace("two", "TWO"));
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("Nothing to do.");
+  });
+
+  forkTest("sync catches up an edited copy that becomes live again after its superseding replace is removed", (t) => {
+    editedCopy(t);
+    handChange(t, "over", "Write the copy by hand.", ["replace app2.txt"], { "app2.txt": "by hand\n" });
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("over");
+    upstreamApp(t, "one", "ONE");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 0 conflicts, 0 gone.");
+    writeFileSync(join(t.fork.path, ".patchbook/series"), "second\ncopyedit\n");
+    rmSync(join(t.fork.path, ".patchbook/changes/over"), { recursive: true });
+    expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("stale     changes/copyedit file app2.txt: its base differs from upstream at the pin; run sync");
+    const synced = t.pb(["sync"], { cwd: t.fork.path });
+    expect(synced.stdout).toContain("0 upstream files changed, 1 of ours merged cleanly, 0 conflicts, 0 gone.");
+    t.pb(["build"], { cwd: t.fork.path });
+    expect(t.fork.read("app2.txt")).toBe(t.up.read("app.txt").replace("six", "SIX"));
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("Nothing to do.");
+  });
+
+  forkTest("sync names a missing base copy even when the pin has not moved", (t) => {
+    t.recordFeature();
+    const book = join(t.fork.path, ".patchbook");
+    rmSync(join(book, "changes/feature/base/app.txt.pb"));
+    const before = snapshot(book);
+    const failed = t.pb(["sync"], { cwd: t.fork.path, code: 1 });
+    expect(failed.stderr).toContain("patchbook: can't sync upstream: change feature has no base copy of app.txt (.patchbook/changes/feature/base/app.txt.pb). ");
+    expect(failed.stderr).toContain("Nothing was changed.");
+    expect(snapshot(book)).toEqual(before);
+  });
+
+  forkTest("sync lists each conflicted path and change under the summary line", (t) => {
+    t.recordFeature();
+    editedCopy(t);
+    upstreamApp(t, "two", "2");
+    upstreamApp(t, "six", "6");
+    const sync = t.pb(["sync"], { cwd: t.fork.path });
+    expect(sync.stdout).toContain(
+      "0 of ours merged cleanly, 2 conflicts, 0 gone.\n"
+      + "  conflict app.txt (change feature)\n"
+      + "  conflict app2.txt (change copyedit)\n",
+    );
+  });
+
   forkTest("an edited copy whose source upstream deletes is gone, since no copy reaches it", (t) => {
     editedCopy(t);
     t.up.rm("app.txt");
@@ -5488,6 +5599,39 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.pb(["record", "copyedit", "--intent", "Take upstream's app."], { cwd: t.fork.path }).stdout).toBe("file     app2.txt\n");
     t.pb(["build"], { cwd: t.fork.path });
     expect(readFileSync(join(t.fork.path, "app2.txt"))).toEqual(LOGO);
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+  });
+
+  forkTest("an edited binary upstream file keeps ours on sync, leaves status clean, and takes upstream's bytes once recorded", (t) => {
+    writeFileSync(join(t.up.path, "logo.bin"), LOGO);
+    t.up.commit("logo");
+    t.pb(["sync"], { cwd: t.fork.path });
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("logo");
+    const ours = Buffer.from([0, 9, 2, 0xfe]);
+    const theirs = Buffer.from([0, 5, 2, 0xfd]);
+    writeFileSync(join(t.fork.path, "logo.bin"), ours);
+    expect(t.pb(["record", "logo-edit", "--intent", "Custom logo."], { cwd: t.fork.path }).stdout).toBe("file     logo.bin\n");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("logo-edit");
+    writeFileSync(join(t.up.path, "logo.bin"), theirs);
+    t.up.commit("new logo");
+    const sync = t.pb(["sync"], { cwd: t.fork.path });
+    expect(sync.stdout).toContain("0 of ours merged cleanly, 0 conflicts, 0 gone.");
+    expect(sync.stderr).toContain(
+      "patchbook: logo.bin (change logo-edit): upstream changed logo.bin, and sync merges only text, so it kept ours. "
+      + "To take upstream's file instead, write it over the output and run patchbook record.\n",
+    );
+    expect(reportOf(t.fork.path).replacedUpstreamChanged).toEqual(["logo-edit: logo.bin"]);
+    expect(reportOf(t.fork.path).conflicts).toEqual([]);
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    t.pb(["build"], { cwd: t.fork.path });
+    expect(readFileSync(join(t.fork.path, "logo.bin"))).toEqual(ours);
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("Nothing to do.");
+    writeFileSync(join(t.fork.path, "logo.bin"), theirs);
+    expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toContain("file     logo.bin (in logo-edit)\n");
+    t.pb(["build"], { cwd: t.fork.path });
+    expect(readFileSync(join(t.fork.path, "logo.bin"))).toEqual(theirs);
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
@@ -6609,4 +6753,31 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
       expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
     });
   }
+
+  forkTest("sync rewrites a missing vendored copy while merging a stale file edit at the same pin", (t) => {
+    const extra = new Repo(join(t.tmp, "extra"));
+    extra.write("a.md", "one\ntwo\nthree\nfour\n");
+    extra.commit("start");
+    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.fork.path });
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("track extra");
+    t.fork.write("extra/a.md", "one\nTWO\nthree\nfour\n");
+    t.pb(["record", "extra-edit", "--intent", "Shout two in extra."], { cwd: t.fork.path });
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("extra-edit");
+    const oldBase = read(join(t.fork.path, ".patchbook/changes/extra-edit/base/extra/a.md.pb"));
+    const oldOurs = read(join(t.fork.path, ".patchbook/changes/extra-edit/ours/extra/a.md.pb"));
+    extra.write("a.md", "one\ntwo\nthree\nFOUR\n");
+    extra.commit("shout four");
+    t.pb(["sync", "extra"], { cwd: t.fork.path });
+    writeFileSync(join(t.fork.path, ".patchbook/changes/extra-edit/base/extra/a.md.pb"), oldBase);
+    writeFileSync(join(t.fork.path, ".patchbook/changes/extra-edit/ours/extra/a.md.pb"), oldOurs);
+    rmSync(join(t.fork.path, "vendor/extra"), { recursive: true });
+    const synced = t.pb(["sync", "extra"], { cwd: t.fork.path });
+    expect(synced.stdout).toContain("0 upstream files changed, 1 of ours merged cleanly, 0 conflicts, 0 gone.");
+    expect(t.fork.read("vendor/extra/a.md")).toBe("one\ntwo\nthree\nFOUR\n");
+    t.pb(["build"], { cwd: t.fork.path });
+    expect(t.fork.read("extra/a.md")).toBe("one\nTWO\nthree\nFOUR\n");
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+  });
 });
