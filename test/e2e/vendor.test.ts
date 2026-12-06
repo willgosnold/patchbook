@@ -3412,6 +3412,27 @@ exec '${Bun.which("git")}' "$@"
     expect(tree(t.repo.path)).toEqual(before);
   });
 
+  for (const committed of [false, true]) {
+    vendorTest(`status and build refuse a vendored copy that holds a repo of its own ${committed ? "with" : "without"} a commit`, (t) => {
+      const extra = new Repo(join(t.tmp, "extra"));
+      extra.write("a.md", "a\n");
+      extra.commit("a");
+      t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
+      const inner = new Repo(join(t.repo.path, "vendor/extra/inner"));
+      inner.write("s.txt", "mine\n");
+      if (committed) inner.commit("mine");
+      const before = tree(t.repo.path);
+      for (const command of ["status", "build"]) {
+        const out = t.pb([command], { cwd: t.repo.path, code: 1 });
+        expect(out.stderr).toBe(
+          "patchbook: the vendored copy of extra (vendor/extra) holds vendor/extra/inner/.git, a git repo of its own. "
+            + "Every sync replaces the copy and would delete it. Move it out of the folder, or change vendor for extra.\n",
+        );
+      }
+      expect(tree(t.repo.path)).toEqual(before);
+    });
+  }
+
   vendorTest("a vendor folder that holds a link named git is refused without following it", (t) => {
     const extra = new Repo(join(t.tmp, "extra"));
     extra.write("a.md", "a\n");

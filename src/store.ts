@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
-import { Book, PB, refuseClimbingPaths, refuseExportedGit } from "./book.ts";
+import { Book, PB, refuseClimbingPaths, refuseExportedGit, refuseNestedGit } from "./book.ts";
 import { Fail } from "./lib/fail.ts";
-import { exists, type File, isDir, isSymlink, lexists, mkdirs, type Mode, normMode, pjoin, readDisk, relative, resolve, writeDisk } from "./lib/fs.ts";
+import { exists, type File, GITLINK, isDir, isSymlink, lexists, mkdirs, type Mode, normMode, pjoin, readDisk, relative, resolve, writeDisk } from "./lib/fs.ts";
 import { sha1 } from "./lib/hash.ts";
 import { git, redact, run, spawn } from "./lib/proc.ts";
 import { say, verbatim, warn } from "./lib/term.ts";
@@ -267,10 +267,14 @@ export class Upstream {
     try {
       found = this.vendorTree(vendor);
     } catch (e) {
-      if (e instanceof Fail) hidden();
+      if (e instanceof Fail) {
+        refuseNestedGit(this.book.root, this.name, vendor);
+        hidden();
+      }
       throw e;
     }
     if (found.tree !== pinTree) {
+      refuseNestedGit(this.book.root, this.name, vendor);
       if (found.files.size === 0) {
         hidden();
         throw new Fail(`the vendored copy of ${this.name} (${rel}) is empty or missing. Run: patchbook sync ${this.name}, or delete the vendor line of upstream ${this.name} in .patchbook/config.toml.`);
@@ -401,6 +405,7 @@ export function indexFiles(root: string, rel: string): { files: Files; tree: str
     const tab = item.indexOf("\t");
     const path = item.slice(tab + 1);
     const mode = parseInt(item.slice(0, item.indexOf(" ")), 8);
+    if (mode === GITLINK) continue;
     files.set(path, { data: readDisk(join(root, path)).data, mode: normMode(mode) });
   }
   return { files, tree };

@@ -2,10 +2,10 @@
 // An entry for one of several identical paragraphs also names which one it is.
 // Also the rules a block is checked against: [[check]] patterns, placeholders and the hooks.
 import type { InBlock, InOutput, Nearest, Occurrence, Problem } from "./api.ts";
-import { Book, type Check, escape } from "./book.ts";
+import { Book, type Check, escape, PB } from "./book.ts";
 import { INTENT_LABEL, type Intent } from "./changes.ts";
 import { Fail } from "./lib/fail.ts";
-import { pjoin, readText } from "./lib/fs.ts";
+import { exists, pjoin, readText } from "./lib/fs.ts";
 import { sha256 } from "./lib/hash.ts";
 import { lineChanges, similarity } from "./lib/match.ts";
 import { list, readJson, type Shape, ShapeError, shown, string, table } from "./lib/shape.ts";
@@ -268,7 +268,12 @@ export class Rules {
     values = new Map();
     const spec = this.book.placeholders.get(kind);
     if (spec?.file != null) {
-      const text = readText(pjoin(this.book.root, spec.file));
+      const path = pjoin(this.book.root, spec.file);
+      if (!exists(path)) {
+        throw new Fail(`${spec.file}, the file of [placeholders.${kind}], is missing. Put it back, such as with \`git submodule update --init\` for a submodule, `
+          + `or change file of [placeholders.${kind}] in ${PB}/config.toml.`);
+      }
+      const text = readText(path);
       if (spec.format === "sections") {
         const lines = new Map<string, string[]>();
         let name: string | null = null;
