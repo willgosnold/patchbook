@@ -635,7 +635,8 @@ function stuck(book: Book, u: Upstream, why: string): Fail {
     + (held.length ? `In it, ${held.join(", and ")}. Put back what you need, then delete ${shown}.` : `Delete ${shown}.`));
 }
 
-function release(book: Book, u: Upstream, added: string): void {
+/** Drop the reference `added` was kept by, unless an upstream of the same store still pins it. */
+export function release(book: Book, u: Upstream, added: string): void {
   if (added && !book.upstreams.some((o) => o.inRepo === u.inRepo && o.remote === u.remote && o.pin().commit === added)) u.unkeep(added);
 }
 

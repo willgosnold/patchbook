@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Case, Repo, TIMEOUT, type Run, crashCmd, sh } from "../helpers";
-import { read, isSymlink, tree, checkedUpstream, lockPin, lockNames, withPin, forkOf, ForkCase, forkTest, forkTestOnCaseSensitiveFs, installManager, NOTE_STAGED, SKILL_FILE, AWKWARD, upstreamsOf, repoState, fakeSsh, startingRepo } from "../e2e-fixtures.ts";
+import { read, isSymlink, tree, checkedUpstream, lockPin, lockNames, withPin, forkOf, ForkCase, forkTest, forkTestOnCaseSensitiveFs, installManager, NOTE_STAGED, SKILL_FILE, AWKWARD, upstreamsOf, repoState, fakeSsh, startingRepo, storeRefs } from "../e2e-fixtures.ts";
 
 test("clone keeps the destination it was given", () => {
   const t = new Case();
@@ -1555,6 +1555,8 @@ for (const manager of ["git", "husky"]) {
       const before = repoState(repo.path);
       const init = t.pb(["init", "--upstream", up.path], { cwd: repo.path, code: 1 });
       expect(init.stderr).toContain("permission denied");
+      expect(init.stderr).not.toContain("installed");
+      expect(init.stdout).toBe("");
       expect(repoState(repo.path)).toEqual(before);
     } finally {
       sh(["chmod", "-R", "u+w", t.tmp], { cwd: t.tmp, check: false });
@@ -1577,13 +1579,31 @@ describe.skipIf(!!process.env["PATCHBOOK_CMD"])("init stopped by a preload, so o
           const init = preloaded(t, repo.path, { FAIL_WRITE: `/.patchbook/${file}` }, ["init", "--upstream", up.path, ...output]);
           expect(init.code).toBe(1);
           expect(init.stderr).toContain(`.patchbook/${file}: i/o error`);
+          expect(init.stderr).not.toContain("installed");
+          expect(init.stdout).toBe("");
           expect(repoState(repo.path)).toEqual(before);
+          expect(storeRefs(t)).toEqual([]);
         } finally {
           t.cleanup();
         }
       }, TIMEOUT);
     }
   }
+
+  test("a fork init whose pin write fails partway reports that failure and leaves the repo as it was", () => {
+    const t = new Case();
+    try {
+      const { up, repo } = startingRepo(t, "fork");
+      const before = repoState(repo.path);
+      const init = preloaded(t, repo.path, { TRUNCATE_WRITE: "/.patchbook/upstream.lock" }, ["init", "--upstream", up.path]);
+      expect(init.code).toBe(1);
+      expect(init.stderr).toContain(".patchbook/upstream.lock: no space left on device");
+      expect(init.stdout).toBe("");
+      expect(repoState(repo.path)).toEqual(before);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
 
   test("a retried fork init records the skill a killed first run left on disk", () => {
     const t = new Case();

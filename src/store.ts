@@ -113,11 +113,15 @@ export class Upstream {
     return found ? { commit: found.commit, tree: found.tree } : {};
   }
 
-  gitDir(): string {
+  private storeRepo(): string {
     if (this.inRepo) return this.book.root;
     const bare = this.remote.replace(/^[\p{L}\p{N}_]+:\/\/|\.git$/gu, "");
     const readable = bare.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(-60);
-    const d = pjoin(storeDir(), `${readable}-${sha1(encode(this.remote)).slice(0, 8)}`);
+    return pjoin(storeDir(), `${readable}-${sha1(encode(this.remote)).slice(0, 8)}`);
+  }
+
+  gitDir(): string {
+    const d = this.storeRepo();
     if (!exists(d)) {
       mkdirs(dirname(d));
       git(["init", "--quiet", "--bare", d], { cwd: dirname(d) });
@@ -162,6 +166,14 @@ export class Upstream {
   kept(commit: string): boolean {
     const held = spawn(["git", "rev-parse", "--verify", "--quiet", `refs/pins/${commit}`], { cwd: this.gitDir() });
     return decode(held.stdout).trim() === commit;
+  }
+
+  /** Every commit `keep` holds a reference for, read without making the store. */
+  keptCommits(): Set<string> {
+    const d = this.storeRepo();
+    if (!exists(d)) return new Set();
+    const refs = git(["for-each-ref", "--format=%(refname)", "refs/pins/"], { cwd: d });
+    return new Set(refs.split("\n").filter(Boolean).map((r) => r.slice("refs/pins/".length)));
   }
 
   /** Undo `keep` for a commit that did not become the pin. */
