@@ -106,16 +106,19 @@ class NotJson {
 }
 
 const LITERAL = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)$/;
-const CUT_LITERAL = /^(?:t(?:r(?:ue?)?)?|f(?:a(?:l(?:se?)?)?)?|n(?:u(?:ll?)?)?|-?[\d.eE+-]*)$/;
+/** A start of LITERAL that more text could finish. */
+const CUT_LITERAL = /^(?:t(?:r(?:u)?)?|f(?:a(?:l(?:s)?)?)?|n(?:u(?:l)?)?|-|-?(?:0|[1-9]\d*)\.\d*|-?(?:0|[1-9]\d*)(?:\.\d+)?[eE][+-]?\d*)$/;
 const ESCAPE = /["\\/bfnrt]|u[0-9a-fA-F]{4}/y;
 
-/** Says, in patchbook's words, where text that JSON.parse refused stops being JSON, so the message doesn't hang on a runtime's parser wording. */
+/** Says, in patchbook's words, where text that JSON.parse refused stops being JSON, so the message doesn't hang on a runtime's parser wording.
+ * A loop with a stack of closers, not recursion, so deep nesting can't overflow the call stack. */
 function notJson(text: string): string {
   let i = 0;
   let open: { at: number; what: string } | null = null;
   const opens = (what: string) => (open ??= { at: i, what });
   const end = () =>
-    new NotJson(null, open ? `the ${open.what} that opens at ${where(text, open.at)} never closes, so it may be cut short` : "it's empty");
+    new NotJson(null, open ? `the ${open.what} that ${open.what === "value" ? "starts" : "opens"} at ${where(text, open.at)} `
+      + `${open.what === "value" ? "stops partway" : "never closes"}, so it may be cut short` : "it's empty");
   const space = () => {
     while (/[ \t\n\r]/.test(text[i] ?? "")) i++;
   };
@@ -126,57 +129,73 @@ function notJson(text: string): string {
     i++;
     return true;
   };
-  const not = (want: string) => new NotJson(i, `expected ${want}, not ${quote(String.fromCodePoint(text.codePointAt(i)!))}`);
+  const char = (at: number) => quote(String.fromCodePoint(text.codePointAt(at)!));
+  const not = (want: string) => new NotJson(i, `expected ${want}, not ${char(i)}`);
   const string = () => {
     opens("string");
     i++;
     for (;;) {
       if (i >= text.length) throw end();
       const c = text[i]!;
-      if (c === '"') return i++;
+      if (c === '"') return void i++;
       if (c < " ") throw new NotJson(i, `${quote(c)} can't be in a string without an escape`);
       if (c === "\\") {
-        ESCAPE.lastIndex = i + 1;
         if (/^(?:u[0-9a-fA-F]{0,3})?$/.test(text.slice(i + 1))) throw end();
-        if (!ESCAPE.test(text)) throw new NotJson(i, `a backslash can't come before ${quote(text[i + 1])}`);
+        ESCAPE.lastIndex = i + 1;
+        if (!ESCAPE.test(text)) throw new NotJson(i, `a backslash can't come before ${char(i + 1)}`);
         i = ESCAPE.lastIndex;
       } else i++;
     }
   };
-  const value = (): void => {
+  const key = () => {
     space();
     if (i >= text.length) throw end();
-    const c = text[i]!;
-    if (c === '"') return void string();
-    if (c === "{" || c === "[") {
-      const close = c === "{" ? "}" : "]";
-      opens(c === "{" ? "object" : "list");
-      i++;
-      if (next(close)) return;
-      for (;;) {
-        if (close === "}") {
-          space();
-          if (i >= text.length) throw end();
-          if (text[i] !== '"') throw not("a key in double quotes");
-          string();
-          if (!next(":")) throw not("`:` after the key");
+    if (text[i] !== '"') throw not("a key in double quotes");
+    string();
+    if (!next(":")) throw not("`:` after the key");
+  };
+  const closers: string[] = [];
+  const scan = () => {
+    for (;;) {
+      space();
+      if (i >= text.length) throw end();
+      const c = text[i]!;
+      if (c === "{" || c === "[") {
+        const close = c === "{" ? "}" : "]";
+        opens(c === "{" ? "object" : "list");
+        i++;
+        if (!next(close)) {
+          closers.push(close);
+          if (close === "}") key();
+          continue;
         }
-        value();
-        if (next(",")) continue;
-        if (next(close)) return;
-        throw not(`\`,\` or \`${close}\``);
+      } else if (c === '"') string();
+      else {
+        const word = /[^ \t\n\r{}[\],:"]*/y;
+        word.lastIndex = i;
+        const found = word.exec(text)![0];
+        if (!found) throw not("a value");
+        if (i + found.length === text.length && CUT_LITERAL.test(found)) {
+          opens("value");
+          throw end();
+        }
+        if (!LITERAL.test(found)) throw new NotJson(i, `${quote(Array.from(found).slice(0, 40).join(""))} is not a JSON value`);
+        i += found.length;
+      }
+      for (;;) {
+        const close = closers.at(-1);
+        if (close === undefined) return;
+        if (next(",")) {
+          if (close === "}") key();
+          break;
+        }
+        if (!next(close)) throw not(`\`,\` or \`${close}\``);
+        closers.pop();
       }
     }
-    const word = /[^ \t\n\r{}[\],:"]*/y;
-    word.lastIndex = i;
-    const found = word.exec(text)![0];
-    if (!found) throw not("a value");
-    if (LITERAL.test(found)) return void (i += found.length);
-    if (i + found.length === text.length && CUT_LITERAL.test(found)) throw end();
-    throw new NotJson(i, `${quote(Array.from(found).slice(0, 40).join(""))} is not a JSON value`);
   };
   try {
-    value();
+    scan();
     space();
     if (i < text.length) throw not("the end of the text");
     return "";
