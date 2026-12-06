@@ -248,6 +248,21 @@ describe("a fork that already holds a folder read as .patchbook", () => {
     refusedEverywhere(t, () => t.fork.write(folded, "edited\n"));
   });
 
+  forkTest("check and sync refuse a pin that carries a folded folder while upstream still matches it", (t) => {
+    t.up.write(folded, "upstream = true\n");
+    const commit = t.up.commit("a fork made before folded folders were refused");
+    const lock = join(t.fork.path, ".patchbook/upstream.lock");
+    writeFileSync(lock, withPin(read(lock), { name: "upstream", commit, tree: sh(["git", "rev-parse", `${commit}^{tree}`], { cwd: t.up.path }).stdout.trim() }));
+    const before = tree(t.fork.path);
+    for (const args of [["check"], ["sync"]]) {
+      const refused = t.pb(args, { cwd: t.fork.path, code: 1 });
+      expect(refused.stderr).toContain(folded);
+      expect(refused.stderr).toContain(cantFork);
+      expect(refused.stdout).not.toContain("Nothing to do.");
+      expect(tree(t.fork.path)).toEqual(before);
+    }
+  });
+
   forkTestOnCaseSensitiveFs("record and the hook refuse a hand edit to a tracked folded file", (t) => {
     t.fork.write(folded, "kept by hand\n");
     t.fork.commit("carry it");
@@ -329,6 +344,25 @@ describe("a folded folder inside the upstream folder a fork follows", () => {
       up.write("sub/.PATCHBOOK/x.md", "x\n");
       up.commit("folded");
       for (const args of [["sync"], ["check"]]) {
+        const refused = t.pb(args, { cwd: mine.path, code: 1 });
+        expect(refused.stderr).toContain("upstream has sub/.PATCHBOOK/x.md, which this fork builds at .PATCHBOOK/x.md");
+      }
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+
+  test("sync and check name the upstream path for a pin that upstream still matches", () => {
+    const t = new Case();
+    try {
+      const { up, mine } = followingSub(t);
+      t.pb(["init", "--upstream", up.path, "--path", "sub"], { cwd: mine.path });
+      mine.commit("start a patchbook");
+      up.write("sub/.PATCHBOOK/x.md", "x\n");
+      const commit = up.commit("folded");
+      const lock = join(mine.path, ".patchbook/upstream.lock");
+      writeFileSync(lock, withPin(read(lock), { name: "sub", commit, tree: sh(["git", "rev-parse", `${commit}:sub`], { cwd: up.path }).stdout.trim() }));
+      for (const args of [["check"], ["sync"]]) {
         const refused = t.pb(args, { cwd: mine.path, code: 1 });
         expect(refused.stderr).toContain("upstream has sub/.PATCHBOOK/x.md, which this fork builds at .PATCHBOOK/x.md");
       }

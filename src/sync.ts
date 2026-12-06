@@ -37,27 +37,35 @@ export async function cmdCheck() {
   const book = await Book.find();
   const upstreams: UpstreamCheck[] = [];
   let moved = false;
+  let refused = false;
   for (const u of book.upstreams) {
     const pin = u.pin();
     const head = u.head();
     const r: UpstreamCheck = { name: u.name, pinned: pin.commit ?? null, head, moved: false, files: [] };
     const held = pin.commit ? u.healIfHeld(pin.commit) : false;
-    if (head !== pin.commit) {
-      u.fetch(head);
-      if (u.treeOf(head) !== pin.tree) {
+    if (head !== pin.commit) u.fetch(head);
+    const changed = head !== pin.commit && u.treeOf(head) !== pin.tree;
+    try {
+      if (changed) {
         const old = pin.tree ? u.mounted(u.files(held ? pinned(u, pin) : u.heal(pinned(u, pin)))) : new Map<string, File>();
         const now = u.mounted(u.files(head));
         const own = (files: ReadonlyMap<string, File>) => new Map([...files].filter(([p]) => !book.isPatchbook(p)));
         r.moved = !pin.tree || upstreamDelta(own(old), own(now)).length > 0;
         if (r.moved) r.files = upstreamDelta(book.buildable(u, old, false), book.buildable(u, now));
       }
+      if (!r.moved) book.refuseFoldedAt(u, head);
+    } catch (e) {
+      if (!(e instanceof Fail)) throw e;
+      Object.assign(r, { moved: changed, files: [], refused: e.message });
+      warn(`patchbook: ${e.message}\n`);
+      refused = true;
     }
     upstreams.push(r);
     moved = moved || r.moved;
   }
   const doc: CheckJson = { version: 2, moved, upstreams };
   verbatim(jsonText(doc));
-  return moved ? EXIT_MOVED : 0;
+  return refused ? 1 : moved ? EXIT_MOVED : 0;
 }
 
 export function upstreamDelta(old: ReadonlyMap<string, File>, now: ReadonlyMap<string, File>): string[] {
@@ -229,6 +237,7 @@ export function syncUpstream(book: Book, u: Upstream, ref: string | null, change
   let upstreamOf: ReadonlyMap<string, string>;
   let unread: ReadonlySet<string>;
   if (sameTree) {
+    book.refuseFoldedAt(u, commit);
     const finishMatched = (files?: Map<string, File>): null => {
       if (rewrite) rewriteVendor(book, u, u.vendor!, pin, files ?? u.files(commit), tree);
       const rest = rewrite ? "Rewrote the vendored copy, which did not." : "Nothing to do.";

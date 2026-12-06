@@ -244,6 +244,12 @@ export class Upstream {
     return files;
   }
 
+  /** The mounted paths of upstream's files at a commit, without reading their bytes. */
+  paths(commit: string): string[] {
+    this.have(commit);
+    return treeEntries(this.gitDir(), commit, this.path).map((e) => this.key(e.rel));
+  }
+
   /** Hash the vendored copy as git would commit it, and read its files. */
   vendorTree(vendor: string): { files: Files; tree: string } {
     const rel = relative(this.book.root, vendor);
