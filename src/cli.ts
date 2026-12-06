@@ -11,7 +11,7 @@ import { arg, command, flag, option, parseArgv, type Program } from "./lib/args.
 import { Fail } from "./lib/fail.ts";
 import { exists, isSymlink, lexists, readText, resolve, writeText } from "./lib/fs.ts";
 import { git, refuseCredentials } from "./lib/proc.ts";
-import { say, warn } from "./lib/term.ts";
+import { endQuietlyOnClosedPipe, say, warn } from "./lib/term.ts";
 import { quoteToml } from "./lib/toml.ts";
 import { cmdIntent, cmdRecord } from "./record.ts";
 import { checkUpstreamRemote, notThisRepo } from "./remote.ts";
@@ -335,6 +335,7 @@ export const PROGRAM: Program = {
 };
 
 if (import.meta.main) {
+  endQuietlyOnClosedPipe();
   try {
     const outcome = parseArgv(PROGRAM, process.argv.slice(2));
     if (outcome.kind === "print") say(outcome.text);
