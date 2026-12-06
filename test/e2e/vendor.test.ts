@@ -1789,6 +1789,31 @@ exec '${Bun.which("git")}' "$@"
     expect(readlinkSync(join(repo, "vendor/extra/ln"))).toBe("a.md");
   });
 
+  vendorTest("a sync journal that puts back a change file linking out of the repo restores it as a recorded symlink, and no command reads or writes through it", (t) => {
+    const extra = extraWithAChange(t, true);
+    const repo = t.repo.path;
+    const outside = join(t.tmp, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "secret"), "not patchbook's\n");
+    const pin = lockPin(read(join(repo, ".patchbook/upstream.lock")), "extra");
+    const saved = "changes/tweak/ours/extra";
+    const journal = join(repo, ".patchbook/sync-extra");
+    mkdirSync(join(journal, "before", saved), { recursive: true });
+    symlinkSync(outside, join(journal, "before", saved, "a.md.pb"));
+    writeFileSync(join(journal, "pin"), JSON.stringify({ from: `${pin.commit} ${pin.tree}`, to: "", rewrite: true, added: "", vendor: "vendor/extra", copy: true, made: "" }));
+    t.pb(["sync", "extra"], { cwd: repo });
+    expect(readlinkSync(join(repo, ".patchbook", saved, "a.md.pb"))).toBe(outside);
+    expect(t.pb(["show", "tweak"], { cwd: repo }).stdout).toContain(`+${outside}`);
+    t.pb(["status"], { cwd: repo });
+    t.pb(["build"], { cwd: repo });
+    extra.commit("v2");
+    t.pb(["sync", "extra"], { cwd: repo });
+    t.pb(["build"], { cwd: repo });
+    expect(isSymlink(join(repo, ".patchbook", saved, "a.md.pb"))).toBe(true);
+    expect(readdirSync(outside)).toEqual(["secret"]);
+    expect(read(join(outside, "secret"))).toBe("not patchbook's\n");
+  });
+
   const failedSyncs: [string, (t: VendorCase, extra: Repo) => void][] = [
     ["the repo's .gitignore hides an upstream file", (t, extra) => {
       t.repo.write(".gitignore", "*.log\n");
@@ -3443,6 +3468,65 @@ exec '${Bun.which("git")}' "$@"
     expect(tree(t.repo.path)).toEqual(before);
     expect(out.stderr).toContain(".patchbook/sync-extra holds a sync of extra");
     expect(out.stderr).toContain("its old ");
+  });
+
+  vendorTest("a sync journal whose old/ holds a link out of the repo is left for the user and the link does not reach the vendored copy", (t) => {
+    const journal = plantJournal(t, "vendor/extra", true);
+    const outside = join(t.tmp, "outside");
+    mkdirSync(outside);
+    mkdirSync(join(journal, "old/deep"), { recursive: true });
+    writeFileSync(join(journal, "old/a.md"), "a\n");
+    symlinkSync(outside, join(journal, "old/deep/leak"));
+    const before = tree(t.repo.path);
+    const out = t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 });
+    expect(existsSync(join(t.repo.path, "vendor/extra/deep"))).toBe(false);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(tree(t.repo.path)).toEqual(before);
+    expect(out.stderr).toContain(`its old/deep/leak is a link to "${outside}" that upstream doesn't ship, which leads outside the repo from vendor/extra/deep/leak`);
+    expect(out.stderr).toContain("Put back what you need, then delete .patchbook/sync-extra.");
+  });
+
+  for (const [what, target] of [["climbs out of the repo", "../../../outside"], ["climbs out through an in-repo link beside it", "sub/../outside"]] as const) {
+    vendorTest(`a sync journal whose old/ holds a relative link that ${what} is left for the user`, (t) => {
+      const journal = plantJournal(t, "vendor/extra", true);
+      mkdirSync(join(journal, "old"));
+      writeFileSync(join(journal, "old/a.md"), "a\n");
+      symlinkSync("../..", join(journal, "old/sub"));
+      symlinkSync(target, join(journal, "old/leak"));
+      const before = tree(t.repo.path);
+      const out = t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 });
+      expect(tree(t.repo.path)).toEqual(before);
+      expect(out.stderr).toContain("its old/leak is a link to");
+    });
+  }
+
+  vendorTest("a sync recovers a journal whose old/ holds upstream's links, an out-of-repo one included, and an in-repo link of the user's", (t) => {
+    const outside = join(t.tmp, "outside");
+    mkdirSync(outside);
+    const extra = new Repo(join(t.tmp, "extra"));
+    extra.write("a.md", "a\n");
+    mkdirSync(join(extra.path, "docs"));
+    symlinkSync("../a.md", join(extra.path, "docs/up"));
+    symlinkSync(outside, join(extra.path, "far"));
+    extra.commit("links");
+    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
+    expect(readlinkSync(join(t.repo.path, "vendor/extra/far"))).toBe(outside);
+    const pin = lockPin(t.repo.read(".patchbook/upstream.lock"), "extra");
+    const journal = join(t.repo.path, ".patchbook/sync-extra");
+    mkdirSync(join(journal, "old/docs"), { recursive: true });
+    writeFileSync(join(journal, "pin"), JSON.stringify({ from: `${pin.commit} ${pin.tree}`, to: "", rewrite: true, added: "", vendor: "vendor/extra", copy: true, made: "" }));
+    writeFileSync(join(journal, "old/a.md"), "a\n");
+    symlinkSync("../a.md", join(journal, "old/docs/up"));
+    symlinkSync(outside, join(journal, "old/far"));
+    symlinkSync("../../README.md", join(journal, "old/docs/mine"));
+    const out = t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 });
+    expect(out.stderr).not.toContain("stopped partway");
+    expect(out.stderr).toContain("1 file that isn't upstream's: vendor/extra/docs/mine");
+    expect(existsSync(journal)).toBe(false);
+    expect(readlinkSync(join(t.repo.path, "vendor/extra/docs/up"))).toBe("../a.md");
+    expect(readlinkSync(join(t.repo.path, "vendor/extra/far"))).toBe(outside);
+    expect(readlinkSync(join(t.repo.path, "vendor/extra/docs/mine"))).toBe("../../README.md");
+    expect(readdirSync(outside)).toEqual([]);
   });
 
   vendorTest("track refuses a vendor folder that holds a git repo and leaves the pin it found as it was", (t) => {
