@@ -382,16 +382,28 @@ describe("refuseCredentials and redact", () => {
     ["ssh://u%40SEKRIT@h/p", null, null],
     ["ssh://u%5CSEKRIT@h/p", null, null],
     ["ssh://u%2FSEKRIT@h/p", null, null],
-    ["ssh://u@h%40x%3ASEKRIT/p", null, null],
-    ["ssh://u@h%3ASEKRIT/p", null, null],
-    ["ssh://u@h:SEKRIT/p", null, null],
+    ["ssh://u@h%40x%3ASEKRIT/p", "ssh://u@h%40x/p", "SEKRIT"],
+    ["ssh://u@h%3ASEKRIT/p", "ssh://u@h/p", "SEKRIT"],
+    ["ssh://u@h:SEKRIT/p", "ssh://u@h/p", "SEKRIT"],
+    ["ssh://u@[::1]:SEKRIT/p", "ssh://u@[::1]/p", "SEKRIT"],
+    ["ssh://u%2Fx%3ASEKRIT@h/p", "ssh://h/p", "SEKRIT"],
+    ["ssh://u%3ASEKRIT%2Fx@h/p", "ssh://h/p", "SEKRIT"],
+    ["http://u:SEK/RIT@h/p", "http://h/p", "RIT"],
+    ["http://h?u=SEKRIT@b", "http://h", "SEKRIT"],
+    ["http://h:1#SEKRIT@b", "http://h:1", "SEKRIT"],
+    ["https://user:SEK?RIT@h/p", "https://h/p", "RIT"],
     ["ssh://git@h/p", null, null],
     ["ssh://g%69t@h/p", null, null],
-    ["ssh://u%3ASEKRIT/p", null, null],
+    ["ssh://u%3ASEKRIT/p", "ssh://u/p", "SEKRIT"],
     ["https://user:SEKRIT@h/p", "https://h/p", "SEKRIT"],
     ["https://SEKRIT@h/p", "https://h/p", "SEKRIT"],
     ["git+https://SEKRIT@h/p", "git+https://h/p", "SEKRIT"],
     ["https://h/p", null, null],
+    ["https://h:8443/p?q=1", null, null],
+    ["https://h/@scope/p", null, null],
+    ["ssh://git@h:2222/p", null, null],
+    ["ssh://git@[::1]:22/p", null, null],
+    ["ssh://h/a@b", null, null],
     ["file:///tmp/u%3ASEKRIT@h/p", null, null],
   ];
 
@@ -413,6 +425,35 @@ describe("refuseCredentials and redact", () => {
         }
       }
     });
+  }
+});
+
+describe("refuseCredentials on a url git does not read as a url", () => {
+  // [url, the password it must not print]
+  const malformed: readonly (readonly [string, string])[] = [
+    ["https:/u:SEKRIT@h/x", "SEKRIT"],
+    ["u:SEKRIT@h:x", "SEKRIT"],
+    ["ssh:u:SEKRIT@h:x", "SEKRIT"],
+    ["1http://u:SEKRIT@h/x", "SEKRIT"],
+    ["_http://u:SEKRIT@h/x", "SEKRIT"],
+    ["https:://u:SEKRIT@h/x", "SEKRIT"],
+    ["-https://u:SEKRIT@h/x", "SEKRIT"],
+    ["git@h:a:SEKRIT@b", "SEKRIT"],
+  ];
+  for (const [url, secret] of malformed) {
+    test(`refuses ${url} without printing its password`, () => {
+      expect(() => refuseCredentials(url)).toThrow(Fail);
+      try {
+        refuseCredentials(url);
+      } catch (error) {
+        expect((error as Error).message).not.toContain(secret);
+        expect((error as Error).message).toContain("has credentials that patchbook would not keep");
+      }
+    });
+  }
+
+  for (const url of ["git@github.com:owner/repo.git", "h:owner/repo", "/tmp/a:b@c", "./a@b", "file:///tmp/u:SEKRIT@h/p", "codecommit::us-east-1://profile@repo", "gcrypt::rsync://h/p"]) {
+    test(`keeps ${url}`, () => expect(() => refuseCredentials(url)).not.toThrow());
   }
 });
 
