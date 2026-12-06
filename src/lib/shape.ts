@@ -142,7 +142,9 @@ function notJson(text: string): string {
       if (c === "\\") {
         if (/^(?:u[0-9a-fA-F]{0,3})?$/.test(text.slice(i + 1))) throw end();
         ESCAPE.lastIndex = i + 1;
-        if (!ESCAPE.test(text)) throw new NotJson(i, `a backslash can't come before ${char(i + 1)}`);
+        if (!ESCAPE.test(text)) {
+          throw new NotJson(i, text[i + 1] === "u" ? "`\\u` must be followed by four hex digits" : `a backslash can't come before ${char(i + 1)}`);
+        }
         i = ESCAPE.lastIndex;
       } else i++;
     }

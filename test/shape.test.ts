@@ -68,6 +68,7 @@ describe("readJson", () => {
     ["a number with a leading zero in a list cut short", "[01", 'line 1, column 2: "01" is not a JSON value'],
     ["a short bad number", "-01", 'line 1, column 1: "-01" is not a JSON value'],
     ["a word cut short", "tru", "the value that starts at line 1, column 1 stops partway, so it may be cut short"],
+    ["a short \\u escape", '"ab\\u12zz"', "line 1, column 4: `\\u` must be followed by four hex digits"],
     ["a backslash before an emoji", '"\\😀"', 'line 1, column 2: a backslash can\'t come before "😀"'],
     ["deep nesting", `${"[".repeat(100_000)}x`, 'line 1, column 100001: "x" is not a JSON value'],
     ["a string cut short in an escape", '"a\\u00', "the string that opens at line 1, column 1 never closes, so it may be cut short"],
