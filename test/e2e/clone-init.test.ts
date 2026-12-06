@@ -253,6 +253,89 @@ describe("a fork that already holds a folder read as .patchbook", () => {
     t.fork.commit("carry it");
     refusedEverywhere(t, () => t.fork.write(folded, "edited\n"));
   });
+
+  const commitWithHook = (t: ForkCase) =>
+    sh(["git", "commit", "-qm", "edit"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Edit." }, check: false });
+
+  forkTestOnCaseSensitiveFs("the hook and build leave alone a folded file that a build.lock from before the folded check lists", (t) => {
+    t.fork.write(folded, "upstream = true\n");
+    const oid = sh(["git", "hash-object", folded], { cwd: t.fork.path }).stdout.trim();
+    const lock = join(t.fork.path, ".patchbook/build.lock");
+    writeFileSync(lock, [...read(lock).split("\n").filter(Boolean), `100644 ${oid} ${folded}`].sort().join("\n") + "\n");
+    t.fork.commit("built before folded folders were refused, then upstream dropped the folder");
+    const head = sh(["git", "rev-parse", "HEAD"], { cwd: t.fork.path }).stdout;
+    t.fork.write("app.txt", t.fork.read("app.txt").replace("two", "TWO"));
+    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
+    const committed = commitWithHook(t);
+    expect(committed.code).toBe(1);
+    expect(committed.stderr).toContain(`${folded} is in HEAD, but a change can't write into .patchbook`);
+    expect(sh(["git", "rev-parse", "HEAD"], { cwd: t.fork.path }).stdout).toBe(head);
+    expect(t.fork.read(folded)).toBe("upstream = true\n");
+    const built = t.pb(["build"], { cwd: t.fork.path, code: 1 });
+    expect(built.stderr).toContain(folded);
+    expect(t.fork.read(folded)).toBe("upstream = true\n");
+    expect(read(lock)).toContain(folded);
+  });
+
+  forkTestOnCaseSensitiveFs("the hook calls a folded file it did not change in HEAD, and a staged one new", (t) => {
+    t.fork.write(".PATCHBOOK/kept.txt", "kept\n");
+    t.fork.commit("carry it");
+    t.fork.write("other.txt", "other\n");
+    sh(["git", "add", "other.txt"], { cwd: t.fork.path });
+    const tracked = commitWithHook(t);
+    expect(tracked.code).toBe(1);
+    expect(tracked.stderr).toContain(".PATCHBOOK/kept.txt is in HEAD, but");
+    sh(["git", "rm", "-q", "--cached", ".PATCHBOOK/kept.txt"], { cwd: t.fork.path });
+    sh(["git", "commit", "-qm", "drop it"], { cwd: t.fork.path });
+    rmSync(join(t.fork.path, ".PATCHBOOK"), { recursive: true });
+    t.fork.write(".PATCHBOOK/new.txt", "new\n");
+    sh(["git", "add", ".PATCHBOOK/new.txt"], { cwd: t.fork.path });
+    const added = commitWithHook(t);
+    expect(added.code).toBe(1);
+    expect(added.stderr).toContain(".PATCHBOOK/new.txt is new, but");
+  });
+});
+
+describe("a folded folder inside the upstream folder a fork follows", () => {
+  const followingSub = (t: Case) => {
+    const up = new Repo(join(t.tmp, "upstream"));
+    up.write("sub/app.txt", "one\n");
+    up.write("other.txt", "not followed\n");
+    up.commit("start");
+    return { up, mine: forkOf(t, up) };
+  };
+
+  test("init names the upstream path", () => {
+    const t = new Case();
+    try {
+      const { up, mine } = followingSub(t);
+      up.write("sub/.PATCHBOOK/x.md", "x\n");
+      up.commit("folded");
+      sh(["git", "pull", "-q", "--no-rebase", "origin", "main"], { cwd: mine.path });
+      const refused = t.pb(["init", "--upstream", up.path, "--path", "sub"], { cwd: mine.path, code: 1 });
+      expect(refused.stderr).toContain("upstream has sub/.PATCHBOOK/x.md, which this fork builds at .PATCHBOOK/x.md");
+      expect(refused.stderr).toContain(cantFork);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+
+  test("sync and check name the upstream path", () => {
+    const t = new Case();
+    try {
+      const { up, mine } = followingSub(t);
+      t.pb(["init", "--upstream", up.path, "--path", "sub"], { cwd: mine.path });
+      mine.commit("start a patchbook");
+      up.write("sub/.PATCHBOOK/x.md", "x\n");
+      up.commit("folded");
+      for (const args of [["sync"], ["check"]]) {
+        const refused = t.pb(args, { cwd: mine.path, code: 1 });
+        expect(refused.stderr).toContain("upstream has sub/.PATCHBOOK/x.md, which this fork builds at .PATCHBOOK/x.md");
+      }
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
 });
 
 test("build leaves a vendored copy alone when upstream ships the folder", () => {
