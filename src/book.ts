@@ -210,10 +210,18 @@ const PROBLEM_FIELDS: Record<Problem["problem"], Record<string, Shape<unknown>>>
     nearest: list(object({ line: count, hash: string, similarity: fraction })),
   },
 };
-/** Location fields a problem of any kind may have. */
-const LOCATION_FIELDS: Record<string, Shape<unknown>> = { edit: string, change: string, output: string, line: count, hash: string };
+const isTrue: Shape<true> = (v, at) => {
+  if (v !== true) throw new ShapeError(at, `must be true, not ${shownValue(v)}`);
+  return v;
+};
 
-/** A problem from a `check` hook, with the fields of its kind and of any location it gives checked. A kind patchbook doesn't know keeps the fields the hook gave it. */
+/** Fields a problem of any kind may have: a location, an orphan's occurrence, and the mark that refuses a commit. */
+const OPTIONAL_FIELDS: Record<string, Shape<unknown>> = {
+  edit: string, change: string, output: string, line: count, hash: string,
+  occurrence: object({ nth: count, of: count, between: string }), refuse: isTrue,
+};
+
+/** A problem from a `check` hook, with the fields of its kind and any optional field it gives checked. A kind patchbook doesn't know keeps the fields the hook gave it. */
 function checkProblem(p: Table, at: string): Problem {
   const kind = String(p["problem"]);
   const fields = Object.hasOwn(PROBLEM_FIELDS, kind) ? PROBLEM_FIELDS[kind as Problem["problem"]] : {};
@@ -221,7 +229,7 @@ function checkProblem(p: Table, at: string): Problem {
     if (!Object.hasOwn(p, key)) throw new ShapeError(`${at}.${key}`, "is missing");
     shape(p[key], `${at}.${key}`);
   }
-  for (const [key, shape] of Object.entries(LOCATION_FIELDS)) {
+  for (const [key, shape] of Object.entries(OPTIONAL_FIELDS)) {
     if (Object.hasOwn(p, key) && !Object.hasOwn(fields, key)) shape(p[key], `${at}.${key}`);
   }
   return p as Problem;

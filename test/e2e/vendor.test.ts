@@ -4858,6 +4858,20 @@ describe("status and the hook catch what build refuses", () => {
     expect(tree(join(t.repo.path, ".patchbook"))).toEqual(patchbook);
   });
 
+  vendorTest("status refuses a check hook whose occurrence is not whole numbers (#220)", (t) => {
+    writeFileSync(join(t.repo.path, ".patchbook/hooks.ts"), dedent(`
+      export function check() {
+        return [{
+          problem: "orphan", file: "skills/hello/SKILL.md", hash: "abc", occurrence: { nth: NaN, of: 1, between: "x" }, kind: "keep", rules: "",
+          intent: "Keep it.", upstream: "u", patched: "u", nearest: [],
+        }];
+      }
+    `));
+    const out = t.pb(["status", "--json"], { cwd: t.repo.path, code: 1 });
+    expect(out.stderr).toContain(".patchbook/hooks.ts: check()[0].occurrence.nth must be a whole number from 0, not NaN.");
+    expect(out.stderr).not.toContain("    at ");
+  });
+
   for (const [shown, value] of [["NaN", "NaN"], ['"high"', '"high"'], ["2", "2"]] as const) {
     vendorTest(`status refuses a check hook whose similarity is ${shown} (#220)`, (t) => {
       writeFileSync(join(t.repo.path, ".patchbook/hooks.ts"), dedent(`
