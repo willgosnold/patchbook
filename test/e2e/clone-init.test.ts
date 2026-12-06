@@ -351,6 +351,25 @@ describe("a folded folder inside the upstream folder a fork follows", () => {
       t.cleanup();
     }
   }, TIMEOUT);
+
+  test("sync and check name the upstream path for a pin that upstream still matches", () => {
+    const t = new Case();
+    try {
+      const { up, mine } = followingSub(t);
+      t.pb(["init", "--upstream", up.path, "--path", "sub"], { cwd: mine.path });
+      mine.commit("start a patchbook");
+      up.write("sub/.PATCHBOOK/x.md", "x\n");
+      const commit = up.commit("folded");
+      const lock = join(mine.path, ".patchbook/upstream.lock");
+      writeFileSync(lock, withPin(read(lock), { name: "sub", commit, tree: sh(["git", "rev-parse", `${commit}:sub`], { cwd: up.path }).stdout.trim() }));
+      for (const args of [["check"], ["sync"]]) {
+        const refused = t.pb(args, { cwd: mine.path, code: 1 });
+        expect(refused.stderr).toContain("upstream has sub/.PATCHBOOK/x.md, which this fork builds at .PATCHBOOK/x.md");
+      }
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
 });
 
 test("build leaves a vendored copy alone when upstream ships the folder", () => {

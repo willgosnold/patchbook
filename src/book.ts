@@ -662,7 +662,7 @@ export class Book {
 
   /** Pass `noted = false` for a tree the build will not use, so the notice counts only what it leaves out and neither a path git reads as `.git` nor a folder that reads as `.patchbook` is refused. */
   buildable(u: Upstream, files: ReadonlyMap<string, File>, noted = true): Map<string, File> {
-    if (noted && this.layout.kind === "fork" && u.mount === "") refuseFoldedUpstream(files.keys(), u.path);
+    if (noted && this.foldsIntoPatchbook(u)) refuseFoldedUpstream(files.keys(), u.path);
     const kept = new Map<string, File>();
     for (const [p, f] of files) {
       const vendored = this.vendorHolding(p);
@@ -679,7 +679,12 @@ export class Book {
 
   /** The refusal `buildable` gives a fork upstream with a folder that reads as `.patchbook`, for `u` at `commit`, read from its paths alone. */
   refuseFoldedAt(u: Upstream, commit: string): void {
-    if (this.layout.kind === "fork") refuseFoldedUpstream(u.paths(commit));
+    if (this.foldsIntoPatchbook(u)) refuseFoldedUpstream(u.paths(commit), u.path);
+  }
+
+  /** Only a fork's root upstream builds at the repo root, where a folder that reads as `.patchbook` lands on the fork's own. */
+  private foldsIntoPatchbook(u: Upstream): boolean {
+    return this.layout.kind === "fork" && u.mount === "";
   }
 
   isReserved(path: string): boolean {
