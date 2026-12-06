@@ -579,6 +579,13 @@ describe("entries", () => {
     expect(describeProblem(orphan)).toStartWith("orphan    a.md [0123456789ab] intent: (no intent yet)\n");
   });
 
+  test("status escapes a problem's file, edit and detail, so an escape sequence or a format character never reaches the terminal raw", () => {
+    const check: Problem = { problem: "check", file: "a\u202e.md", detail: "x\x1b[2Jy\u202ez\u009b\n é中😀" };
+    expect(describeProblem(check)).toBe("check     a\\u202e.md: x\\u001b[2Jy\\u202ez\\u009b\\n é中😀");
+    const invalid: Problem = { problem: "invalid", file: "changes/x", edit: "- add a\u202eb", detail: "it \x1b[2J" };
+    expect(describeProblem(invalid)).toBe("invalid   changes/x - add a\\u202eb: it \\u001b[2J");
+  });
+
   test("an empty file has no entries", () => {
     expect(readEntries(put(join(scratch(), "x.entries"), "")).size).toBe(0);
   });
@@ -1345,6 +1352,11 @@ describe.skipIf(!inSandbox)("writeIntents", () => {
     expect(() => writeIntents(book, new Map(), X, [])).toThrow(`sh failed: ${"😀".repeat(499)}!.`);
   });
 
+  test("quotes a failed model's errors, so an escape sequence or a format character in them never reaches the terminal raw", async () => {
+    const book = await answering(`printf 'x\\033[2Jy \\342\\200\\256 z \\302\\233 é中😀' >&2; exit 1`);
+    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`sh failed: "x\\u001b[2Jy \\u202e z \\u009b é中😀".`);
+  });
+
   test("shows the first 500 characters of an unusable reply without splitting one", async () => {
     const book = await answering(`printf '!${"😀".repeat(600)}'`);
     expect(() => writeIntents(book, new Map(), X, [])).toThrow(`.\n!${"😀".repeat(499)}`);
@@ -1690,6 +1702,20 @@ describe("parseChange", () => {
         expect(() => parse([`- ${kind} a -> ${ws}b`])).toThrow("starts or ends with whitespace");
       }
     }
+  });
+
+  test("the quoted form a whitespace error suggests escapes control and format characters as octal bytes, and reads back as the same path", () => {
+    const path = "a\x1b[2J\u202eb é中😀 ";
+    let message = "";
+    try {
+      parse([`- add ${path}`]);
+    } catch (e) {
+      message = String(e instanceof Error ? e.message : e);
+    }
+    const suggested = message.slice(message.indexOf("write it in double quotes: ") + "write it in double quotes: ".length);
+    expect(suggested).toBe('"a\\033[2J\\342\\200\\256b é中😀 "');
+    expect(message).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+    expect(parse([`- add ${suggested}`]).edits).toEqual([{ kind: "add", path }]);
   });
 
   test("a move destination with a trailing space is refused, not built under the name with the space", () => {

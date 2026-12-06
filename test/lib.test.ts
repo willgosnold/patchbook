@@ -25,7 +25,7 @@ describe("quote", () => {
     ["a\u202eb", '"a\\u202eb"'],
     ["a\u200bb", '"a\\u200bb"'],
     ["a\ufeffb", '"a\\ufeffb"'],
-    ["a\u{e0001}b", '"a\\u{e0001}b"'],
+    ["a\u{e0001}b", '"a\\udb40\\udc01b"'],
     ["a\ud800b", '"a\\ud800b"'],
     ["a\udc00", '"a\\udc00"'],
     ["é\u{1f600}", '"é\u{1f600}"'],
@@ -38,6 +38,10 @@ describe("quote", () => {
     expect(quote(null)).toBe("null");
     expect(quote(undefined)).toBe("undefined");
     expect(quote({ "a\u009b": ["\u202e"] })).toBe('{"a\\u009b":["\\u202e"]}');
+  });
+
+  test("writes text that JSON.parse reads back as the same value, astral format characters included", () => {
+    for (const value of ["a\u{e0001}b\u{1d173}", "\x1b[2J\u202e\u009b", "é中😀"]) expect(JSON.parse(quote(value))).toBe(value);
   });
 
   test("leaves no control or format character, and no lone surrogate, in what it writes", () => {

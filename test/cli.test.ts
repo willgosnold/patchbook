@@ -381,6 +381,8 @@ const VALUES: [argv: string[], values: Record<string, unknown>][] = [
 
 const REFUSED: [argv: string[], line: string][] = [
   [["record", "--intent", "-words with spaces"], 'patchbook record: --intent needs a value. To pass "-words with spaces" as its value, write `--intent=-words with spaces`.'],
+  [["record", "--intent", "-\x1b[2J\u202e"], 'patchbook record: --intent needs a value. To pass "-\\u001b[2J\\u202e" as its value, join them with =, as in `--intent=<value>`.'],
+  [["record", "--intent", "-é中😀"], 'patchbook record: --intent needs a value. To pass "-é中😀" as its value, write `--intent=-é中😀`.'],
   [["clone", "--branch", "-1", "url"], 'patchbook clone: --branch needs a value. To pass "-1" as its value, write `--branch=-1`.'],
   [["init", "--upstream", "--unknown"], 'patchbook init: --upstream needs a value. To pass "--unknown" as its value, write `--upstream=--unknown`.'],
   [["init", "--upstream", "--branch"], 'patchbook init: --upstream needs a value. To pass "--branch" as its value, write `--upstream=--branch`.'],
