@@ -917,7 +917,7 @@ describe("VendorTest", () => {
     const change = read(file);
     for (const name of names) {
       expect(out).toContain(`${"add".padEnd(9)}${name}\n`);
-      expect(change).toContain(`\n- add "${name}"\n`);
+      expect(change).toContain(`\n- add "${name.replace("\uFEFF", "\\357\\273\\277")}"\n`);
     }
     t.pb(["build"], { cwd: t.fork.path });
     expect(read(join(t.fork.path, ".patchbook/build.lock")).split("\n").filter(Boolean).map((l) => l.replace(/^(?:\d{6} )?[0-9a-f]{40} /, ""))).toEqual(expect.arrayContaining(names));

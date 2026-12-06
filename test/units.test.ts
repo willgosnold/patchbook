@@ -1349,7 +1349,7 @@ describe.skipIf(!inSandbox)("writeIntents", () => {
 
   test("shows the last 500 characters of a failed model's errors without splitting one", async () => {
     const book = await answering(`printf '${"😀".repeat(600)}!' >&2; exit 1`);
-    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`sh failed: ${"😀".repeat(499)}!.`);
+    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`sh failed: "${"😀".repeat(499)}!".`);
   });
 
   test("quotes a failed model's errors, so an escape sequence or a format character in them never reaches the terminal raw", async () => {
@@ -1758,8 +1758,8 @@ describe("parseChange", () => {
   test.each([
     [" lead", '" lead"'],
     ["trail ", '"trail "'],
-    ["﻿x", '"﻿x"'],
-    ["x﻿", '"x﻿"'],
+    ["\uFEFFx", '"\\357\\273\\277x"'],
+    ["x\uFEFF", '"x\\357\\273\\277"'],
     [" x", '" x"'],
     ["a -> b", '"a -> b"'],
     ['"a', '"\\"a"'],

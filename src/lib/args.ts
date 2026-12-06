@@ -1,5 +1,5 @@
 import { shownArgument } from "./proc.ts";
-import { quote as quoteText } from "./text.ts";
+import { isPlain, quote as quoteText } from "./text.ts";
 
 /** A word from argv as a message shows it. It may be an upstream url with a password typed in by mistake. */
 const quote = (word: string): string => quoteText(shownArgument(word));
@@ -288,10 +288,11 @@ function describe(p: Problem): string {
       return `unknown command ${quote(p.word)}`;
     case "unknown-option":
       return `unknown option ${quote(p.flag)}`;
-    case "missing-value":
-      return p.next?.startsWith("-")
-        ? `${p.flag} needs a value. To pass ${quote(p.next)} as its value, write \`${p.flag}=${shownArgument(p.next)}\`.`
-        : `${p.flag} needs a value`;
+    case "missing-value": {
+      if (!p.next?.startsWith("-")) return `${p.flag} needs a value`;
+      const shown = shownArgument(p.next);
+      return `${p.flag} needs a value. To pass ${quote(p.next)} as its value, ${isPlain(shown) ? `write \`${p.flag}=${shown}\`` : `join them with =, as in \`${p.flag}=<value>\``}.`;
+    }
     case "value-for-flag":
       return `${p.flag} takes no value, got ${quote(p.value)}`;
     case "extra-argument":

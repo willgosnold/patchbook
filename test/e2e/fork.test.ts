@@ -441,14 +441,15 @@ describe("ForkTest", () => {
       const before = tree(t.fork.path);
       const detail = `${dest} would be written into ${place}`;
       const status = t.pb(["status"], { cwd: t.fork.path, code: 1 });
-      expect(status.stdout).toContain(`changes/into-kept ${edit}`);
-      expect(status.stdout).toContain(detail);
+      const shown = (text: string) => text.replace("\u200c", "\\u200c");
+      expect(status.stdout).toContain(`changes/into-kept ${shown(edit)}`);
+      expect(status.stdout).toContain(shown(detail));
       const problems = JSON.parse(t.pb(["status", "--json"], { cwd: t.fork.path, code: 1 }).stdout).problems;
       expect(problems).toHaveLength(1);
       expect(problems[0]).toMatchObject({ problem: "invalid", file: "changes/into-kept", edit, refuse: true });
       expect(problems[0].detail).toBe(detail);
       const refused = t.pb(["build"], { cwd: t.fork.path, code: 1 });
-      expect(refused.stderr).toContain(detail);
+      expect(refused.stderr).toContain(shown(detail));
       expect(refused.stderr).toContain("nothing built");
       expect(tree(t.fork.path)).toEqual(before);
       expect(existsSync(target) ? read(target) : null).toBe(was);

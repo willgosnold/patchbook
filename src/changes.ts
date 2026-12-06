@@ -7,7 +7,7 @@ import { unifiedDiff } from "./lib/diff.ts";
 import { Fail } from "./lib/fail.ts";
 import { exists, type File, foldersWith, isDir, isSymlink, LINK, lexists, mkdirs, type Mode, readDisk, readText, relative, writeDisk, writeText } from "./lib/fs.ts";
 import { escaped, say, verbatim } from "./lib/term.ts";
-import { byCodePoint, decode, encode, quote } from "./lib/text.ts";
+import { byCodePoint, decode, encode, isPlain, quote } from "./lib/text.ts";
 
 export const EDIT_KINDS = ["file", "add", "replace", "delete", "move", "copy"] as const;
 type EditKind = (typeof EDIT_KINDS)[number];
@@ -34,7 +34,7 @@ function quotePath(path: string): string {
     if (ch === '"' || ch === "\\") out += "\\" + ch;
     else if (ch === "\t") out += "\\t";
     else if (ch === "\n") out += "\\n";
-    else if (/\p{Cc}/u.test(ch)) for (const byte of encode(ch)) out += "\\" + byte.toString(8).padStart(3, "0");
+    else if (!isPlain(ch)) for (const byte of encode(ch)) out += "\\" + byte.toString(8).padStart(3, "0");
     else out += ch;
   }
   return out + '"';

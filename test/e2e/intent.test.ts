@@ -9,7 +9,7 @@ describe("IntentWithoutAModelTest", () => {
   const FAILURES: readonly (readonly [Failure, string])[] = [
     ["missing", "no claude or codex CLI found"],
     ["missing with provider", "the claude CLI isn't installed"],
-    ["exit", "claude failed: fake claude: offline"],
+    ["exit", "claude failed: \"fake claude: offline\""],
     ["unusable", "claude didn't return a usable name and intent"],
     ["timeout", "claude took longer than 1s"],
   ];
@@ -114,7 +114,7 @@ describe("IntentWithoutAModelTest", () => {
     breakModel(t, "exit");
     t.fork.write("extra.txt", "ours\n");
     const run = t.pb(["record", "mine"], { cwd: t.fork.path });
-    expect(run.stdout).toBe("mine: Adds extra.txt.\nadd      extra.txt\n" + note("mine", "claude failed: fake claude: offline"));
+    expect(run.stdout).toBe("mine: Adds extra.txt.\nadd      extra.txt\n" + note("mine", "claude failed: \"fake claude: offline\""));
     expectByPatchbook(t, "mine", "Adds extra.txt.");
   });
 
@@ -124,7 +124,7 @@ describe("IntentWithoutAModelTest", () => {
     t.pb(["record"], { cwd: t.fork.path });
     t.fork.write("more.txt", "more\n");
     const run = t.pb(["record", "add-extra-txt"], { cwd: t.fork.path });
-    expect(run.stdout).toBe("add      more.txt\nintent   add-extra-txt: Adds extra.txt and more.txt.\n" + note("add-extra-txt", "claude failed: fake claude: offline"));
+    expect(run.stdout).toBe("add      more.txt\nintent   add-extra-txt: Adds extra.txt and more.txt.\n" + note("add-extra-txt", "claude failed: \"fake claude: offline\""));
     expectByPatchbook(t, "add-extra-txt", "Adds extra.txt and more.txt.");
   });
 
@@ -187,7 +187,7 @@ describe("IntentWithoutAModelTest", () => {
     writeFileSync(join(t.fork.path, ".patchbook/changes/pending/CHANGE.md"), "# pending\n\nintent:\n\nedits:\n- add more.txt\n");
     expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("changes/pending: it has no intent; fill it with `patchbook intent pending`");
     t.fork.write("more.txt", "more and more\n");
-    expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toContain("intent   by patchbook for pending (claude failed: fake claude: offline). ");
+    expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toContain("intent   by patchbook for pending (claude failed: \"fake claude: offline\"). ");
     expectByPatchbook(t, "pending", "Adds more.txt.");
   });
 
@@ -474,7 +474,7 @@ describe("IntentWithoutAModelTest", () => {
       sh(["git", "add", "-A"], { cwd: t.repo.path });
       const run = sh(["git", "commit", "-qm", "wave"], { cwd: t.repo.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "" }, check: false });
       expect(run.code).toBe(0);
-      expect(run.stderr).toMatch(new RegExp(`intent   by patchbook for ${LABEL} \\(claude failed: fake claude: offline\\)\\. To replace it, run`));
+      expect(run.stderr).toMatch(new RegExp(`intent   by patchbook for ${LABEL} \\(claude failed: \"fake claude: offline\"\\)\\. To replace it, run`));
       expect(sh(["git", "show", "--name-only", "--format=", "HEAD"], { cwd: t.repo.path }).stdout).toContain(".patchbook/blocks/skills/hello/SKILL.md.entries");
       expect(read(entries)).toMatch(new RegExp(wrote(REWRITES_WAVE)));
       expectBuilds(t);
@@ -490,7 +490,7 @@ describe("IntentWithoutAModelTest", () => {
       expect(text).toContain('intent (by patchbook): Rewrites the paragraph that starts "# Hello" in hello/SKILL.md.\n');
       expect(text).toContain('intent (by patchbook): Rewrites the paragraph that starts "Then wave." in hello/SKILL.md.\n');
       expect(text).toContain("intent: Speak T3.\n");
-      expect(run.stdout).toMatch(new RegExp(`intent   by patchbook for ${LABEL}, ${LABEL} \\(claude failed: fake claude: offline\\)\\. To replace them, run \`patchbook intent\` or edit their lines to \`intent: <yours>\`\\n$`));
+      expect(run.stdout).toMatch(new RegExp(`intent   by patchbook for ${LABEL}, ${LABEL} \\(claude failed: \"fake claude: offline\"\\)\\. To replace them, run \`patchbook intent\` or edit their lines to \`intent: <yours>\`\\n$`));
       expect(status(t).match(/^note {6}/gm)).toHaveLength(2);
       t.pb(["build"], { cwd: t.repo.path });
       expect(t.repo.read(skill)).toContain("# Hello there");
@@ -504,7 +504,7 @@ describe("IntentWithoutAModelTest", () => {
       const run = t.pb(["record"], { cwd: t.repo.path });
       expect(read(entries)).toContain("rules: t3\nintent: Speak T3.\n");
       expect(read(entries)).not.toContain("(by patchbook)");
-      expect(run.stdout).toMatch(new RegExp(`^entry    ${LABEL} updated\\nintent   may be stale: ${LABEL} \\(claude failed: fake claude: offline\\)\\. Edit them by hand to cover these edits\\n$`));
+      expect(run.stdout).toMatch(new RegExp(`^entry    ${LABEL} updated\\nintent   may be stale: ${LABEL} \\(claude failed: \"fake claude: offline\"\\)\\. Edit them by hand to cover these edits\\n$`));
       expect(status(t)).not.toContain("note");
       t.pb(["build"], { cwd: t.repo.path });
     });
@@ -583,7 +583,7 @@ describe("IntentWithoutAModelTest", () => {
       t.pb(["record"], { cwd: t.repo.path });
       t.repo.write("skills/hello/SKILL.md", t.repo.read("skills/hello/SKILL.md").replace("Then wave twice.\n", ""));
       const again = t.pb(["record"], { cwd: t.repo.path });
-      expect(again.stdout).toMatch(new RegExp(`^entry    ${LABEL} updated\\nintent   by patchbook for ${LABEL} \\(claude failed: fake claude: offline\\)\\. `));
+      expect(again.stdout).toMatch(new RegExp(`^entry    ${LABEL} updated\\nintent   by patchbook for ${LABEL} \\(claude failed: \"fake claude: offline\"\\)\\. `));
       expect(read(entries)).toContain('intent (by patchbook): Deletes the paragraph that starts "Then wave." in hello/SKILL.md.\n');
       expect(read(entries)).not.toContain("Rewrites");
       expect(status(t)).toMatch(NOTE);
@@ -648,7 +648,7 @@ describe("IntentWithoutAModelTest", () => {
       const run = t.pb(["record"], { cwd: t.repo.path });
       expect(run.stdout).toStartWith("add-skills-hello-notes-txt: Adds skills/hello/notes.txt.\n");
       expect(run.stdout).toMatch(new RegExp(`entry    ${LABEL} added\\n`));
-      expect(run.stdout).toMatch(new RegExp(`intent   by patchbook for ${LABEL}, add-skills-hello-notes-txt \\(claude failed: fake claude: offline\\)\\. To replace them, run `));
+      expect(run.stdout).toMatch(new RegExp(`intent   by patchbook for ${LABEL}, add-skills-hello-notes-txt \\(claude failed: \"fake claude: offline\"\\)\\. To replace them, run `));
       const change = join(t.repo.path, ".patchbook/changes/add-skills-hello-notes-txt/CHANGE.md");
       expect(read(change)).toContain("\nintent (by patchbook): Adds skills/hello/notes.txt.\n");
       expect(read(entries)).toMatch(new RegExp(wrote(REWRITES_WAVE)));
@@ -705,7 +705,7 @@ describe("IntentWithoutAModelTest", () => {
       breakModel(t, "exit");
       t.pb(["record"], { cwd: t.repo.path });
       const run = t.pb(["intent", "add-skills-hello-notes-txt"], { cwd: t.repo.path, code: 1 });
-      expect(run.stderr).toBe('patchbook: claude failed: fake claude: offline.\nTo write it yourself:\n  patchbook intent add-skills-hello-notes-txt --intent "<yours>"\n');
+      expect(run.stderr).toBe('patchbook: claude failed: "fake claude: offline".\nTo write it yourself:\n  patchbook intent add-skills-hello-notes-txt --intent "<yours>"\n');
     });
 
     vendorTest("record gives an updated entry whose intent was empty an intent patchbook wrote when the model fails (#349)", (t) => {
@@ -714,7 +714,7 @@ describe("IntentWithoutAModelTest", () => {
       t.repo.write(SKILL, t.repo.read(SKILL).replace("Say hello in T3.", "Say hi in T3."));
       breakModel(t, "exit");
       const run = t.pb(["record"], { cwd: t.repo.path });
-      expect(run.stdout).toMatch(new RegExp(`^entry    ${LABEL} updated\\nintent   by patchbook for ${LABEL} \\(claude failed: fake claude: offline\\)\\. To replace it, run \`patchbook intent\` or edit its line to \`intent: <yours>\`\\n$`));
+      expect(run.stdout).toMatch(new RegExp(`^entry    ${LABEL} updated\\nintent   by patchbook for ${LABEL} \\(claude failed: "fake claude: offline"\\)\\. To replace it, run \`patchbook intent\` or edit its line to \`intent: <yours>\`\\n$`));
       expect(read(entries)).toMatch(/rules: t3\nintent \(by patchbook\): Rewrites the paragraph that starts "[^"\n]+" in hello\/SKILL\.md\.\n/);
       expect(status(t)).toMatch(NOTE);
       expect(status(t)).toEndWith("no problems\n");
@@ -937,7 +937,7 @@ describe("StaleIntentTest", () => {
 
   for (const [what, setUp, args, calls, said] of [
     ["provider none", (t: ForkCase) => { t.env["PATCHBOOK_PROVIDER"] = "none"; }, [], 0, "intent.provider is none"],
-    ["a failing model", () => {}, [], 1, "claude failed: fake claude: offline"],
+    ["a failing model", () => {}, [], 1, "claude failed: \"fake claude: offline\""],
     ["a given intent", () => {}, ["--intent", "Make it louder."], 0, "the given intent is for the change being recorded"],
   ] as const) {
     forkTest(`with ${what}, an edit to a file a change owns keeps its intent and says it may be stale`, (t) => {

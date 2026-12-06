@@ -222,7 +222,7 @@ describe("the codex provider", () => {
     t.fake("codex", answer("codex-shout", "Shout."), 3, "codex: not logged in");
     t.edit();
     const out = t.record().stdout;
-    expect(out).toContain("intent   by patchbook for edit-app-txt (codex failed: codex: not logged in). To replace it, run `patchbook intent edit-app-txt` or edit its line to `intent: <yours>`");
+    expect(out).toContain("intent   by patchbook for edit-app-txt (codex failed: \"codex: not logged in\"). To replace it, run `patchbook intent edit-app-txt` or edit its line to `intent: <yours>`");
     expect(t.changes()).toEqual(["edit-app-txt"]);
     expect(t.fork.read(".patchbook/changes/edit-app-txt/CHANGE.md")).toContain("\nintent (by patchbook): Edits app.txt.\n");
     expect(t.changeText()).not.toContain("codex-shout");
