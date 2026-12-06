@@ -1,7 +1,7 @@
 // Has an upstream moved, and moving the pins: carrying every change forward with git merge-file.
 import { appendFileSync, chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import type { CheckJson, LastSync, SyncReport, UpstreamCheck } from "./api.ts";
 import { applyStructure } from "./assemble.ts";
 import { type Lost, lostEdit } from "./blocks.ts";
@@ -9,7 +9,7 @@ import { Book, GIT, parseLock, PB, refuseNestedGit, refuseUpstreamGit, segmentNa
 import { type Change, readChanges, type Side } from "./changes.ts";
 import { installHookOrWarn } from "./githook.ts";
 import { Fail } from "./lib/fail.ts";
-import { exists, type File, isSymlink, lexists, LINK, mkdirs, type Mode, nonFolders, pjoin, readDisk, readText, readTextReplace, resolve, sameFile, setsMode, writeDisk, writeText } from "./lib/fs.ts";
+import { exists, type File, isRealDir, isSymlink, lexists, LINK, mkdirs, type Mode, nonFolders, pjoin, readDisk, readText, readTextReplace, resolve, sameFile, setsMode, writeDisk, writeText } from "./lib/fs.ts";
 import { similarity } from "./lib/match.ts";
 import { isolatedGit, spawn } from "./lib/proc.ts";
 import { boolean, count, jsonText, list, named, nullable, object, oid, readJson, type Shape, string, table, versioned } from "./lib/shape.ts";
@@ -552,6 +552,50 @@ function misshapen(book: Book, u: Upstream): string | null {
     const leads = used && astray(book.root, p);
     if (leads) return `${name} ${leads}, and ${then}`;
   }
+  return linkOutInOld(book, u, j);
+}
+
+/**
+ * Why a link in `old/` must not go back into the vendored copy, or null. A sync's `old/` is the copy as it was, which matches upstream, so a link
+ * upstream ships at the pin the sync started from goes back whatever its target. Any other link goes back only when its target stays in the repo
+ * from where the link lands, read with no link on the way.
+ */
+function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
+  const old = join(j, "old");
+  if (!u.vendor || !isRealDir(old)) return null;
+  const unreadable: string[] = [];
+  const links = nonFolders(old, unreadable).filter((rel) => isSymlink(join(old, rel)));
+  if (unreadable.length) return `its old/${unreadable[0]} can't be read, and recovery would move it back into the vendored copy unchecked`;
+  if (!links.length) return null;
+  let shipped: ReadonlyMap<string, File> = new Map();
+  try {
+    const commit = readJson(readText(join(j, "pin")), JOURNAL, "its record").from.split(" ")[0]!;
+    if (commit) shipped = u.files(commit);
+  } catch {
+    // An unread record or pin vouches for no link.
+  }
+  const vendor = join(resolve(dirname(u.vendor)), basename(u.vendor));
+  for (const rel of links) {
+    const link = readDisk(join(old, rel));
+    if (sameFile(shipped.get(rel), link)) continue;
+    const target = decode(link.data);
+    const leads = linkLeads(resolve(book.root), join(vendor, dirname(rel)), target);
+    if (leads) {
+      return `its old/${rel} is a link to ${quote(target)} that upstream doesn't ship, which ${leads} from ${relative(book.root, join(u.vendor, rel))}, `
+        + "and recovery would move it back into the vendored copy";
+    }
+  }
+  return null;
+}
+
+/** Where a link in `dir` to `target` goes when it leaves `root` or reaches `.git`, or null. A `..` after a name could climb out of a link, so it counts as unknown. */
+function linkLeads(root: string, dir: string, target: string): string | null {
+  const parts = target.split("/").filter((s) => s && s !== ".");
+  const name = parts.findIndex((s) => s !== "..");
+  if (name !== -1 && name < parts.lastIndexOf("..")) return "may lead anywhere, since it climbs back out of a folder";
+  const rel = relative(root, isAbsolute(target) ? normalize(target) : join(dir, target));
+  if (rel === ".." || under(rel, "..") || isAbsolute(rel)) return "leads outside the repo";
+  if (rel.split("/").some(segmentNamesGit)) return `leads into ${GIT}`;
   return null;
 }
 
