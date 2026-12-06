@@ -571,8 +571,8 @@ function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
   try {
     const commit = readJson(readText(join(j, "pin")), JOURNAL, "its record").from.split(" ")[0]!;
     if (commit) shipped = u.files(commit);
-  } catch {
-    // An unread record or pin vouches for no link.
+  } catch (e) {
+    if (!(e instanceof Fail)) throw e; // An unread record or pin vouches for no link.
   }
   const vendor = join(resolve(dirname(u.vendor)), basename(u.vendor));
   for (const rel of links) {
@@ -594,7 +594,7 @@ function linkLeads(root: string, dir: string, target: string): string | null {
   const name = parts.findIndex((s) => s !== "..");
   if (name !== -1 && name < parts.lastIndexOf("..")) return "may lead anywhere, since it climbs back out of a folder";
   const rel = relative(root, isAbsolute(target) ? normalize(target) : join(dir, target));
-  if (rel === ".." || under(rel, "..") || isAbsolute(rel)) return "leads outside the repo";
+  if (under(rel, "..")) return "leads outside the repo";
   if (rel.split("/").some(segmentNamesGit)) return `leads into ${GIT}`;
   return null;
 }
