@@ -154,7 +154,8 @@ export class Upstream {
 
   /**
    * The commit `upstream --since` names. In an in-repo upstream, HEAD and the repo's branches are the fork's, so
-   * they are read in the upstream instead. Any other name or commit id is read here, then fetched if it isn't here.
+   * they are read in the upstream instead, and a branch upstream hasn't got stays the fork's. Any other name or
+   * commit id is read here, then fetched if it isn't here.
    */
   since(ref: string): string {
     const cwd = this.gitDir();
@@ -164,9 +165,11 @@ export class Upstream {
     };
     const at = ref.search(/[~^]/);
     const base = at < 0 ? ref : ref.slice(0, at);
-    const full = () => decode(spawn(["git", "rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", base], { cwd }).stdout).trim();
-    if (this.inRepo && (base === "HEAD" || base === "@" || full().startsWith("refs/heads/"))) {
-      const commit = this.fetch(base);
+    const head = base === "HEAD" || base === "@";
+    const branch = this.inRepo && !head ? decode(spawn(["git", "rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", base], { cwd }).stdout).trim() : "";
+    const upstreams = branch.startsWith("refs/heads/") && this.onRemote(["ls-remote", "--end-of-options", this.source(), branch], `git ls-remote ${quote(redact(this.source()))} ${branch}`, cwd) !== "";
+    if (this.inRepo && (head || upstreams)) {
+      const commit = this.fetch(head ? base : branch);
       if (at < 0) return commit;
       const found = resolved(commit + ref.slice(at));
       if (!found) throw new Fail(`can't find ${ref} in upstream ${this.name}: ${commit.slice(0, 7)} is its ${base}, and ${ref.slice(at)} goes past the history fetched.`);

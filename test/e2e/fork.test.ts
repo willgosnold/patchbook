@@ -1809,6 +1809,8 @@ describe("ForkTest", () => {
     expect(t.pb(["upstream", "upstream", "--since", newer], { cwd: t.fork.path }).stdout).toContain("-FIVE");
     expect(t.pb(["upstream", "upstream", "--since", `${newer}~1`], { cwd: t.fork.path }).stdout).toBe("");
     expect(t.pb(["upstream", "upstream", "--since", "upstream/main~1"], { cwd: t.fork.path }).stdout).toBe("");
+    sh(["git", "branch", "upstream-base", first], { cwd: t.fork.path });
+    expect(t.pb(["upstream", "upstream", "--since", "upstream-base"], { cwd: t.fork.path }).stdout).toContain("+SIX");
   });
 
   describe("a json placeholder file", () => {
