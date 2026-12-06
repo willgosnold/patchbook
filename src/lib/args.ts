@@ -1,4 +1,8 @@
-import { quote } from "./text.ts";
+import { shownArgument } from "./proc.ts";
+import { quote as quoteText } from "./text.ts";
+
+/** A word from argv as a message shows it. It may be an upstream url with a password typed in by mistake. */
+const quote = (word: string): string => quoteText(shownArgument(word));
 
 /** One positional argument. The kind alone decides the type `run` receives for it. */
 export type ArgSpec =
@@ -270,7 +274,7 @@ function describe(p: Problem): string {
       return `unknown option ${quote(p.flag)}`;
     case "missing-value":
       return p.next?.startsWith("-")
-        ? `${p.flag} needs a value. To pass ${quote(p.next)} as its value, write \`${p.flag}=${p.next}\`.`
+        ? `${p.flag} needs a value. To pass ${quote(p.next)} as its value, write \`${p.flag}=${shownArgument(p.next)}\`.`
         : `${p.flag} needs a value`;
     case "value-for-flag":
       return `${p.flag} takes no value, got ${quote(p.value)}`;
