@@ -42,13 +42,36 @@ describe("readJson", () => {
   });
 
   test("refuses text that isn't JSON, naming the file", () => {
-    expect(refusal(() => readJson("<<<<<<< HEAD", Doc, "f.json"))).toStartWith("f.json isn't JSON: ");
+    expect(refusal(() => readJson("<<<<<<< HEAD", Doc, "f.json"))).toBe('f.json isn\'t JSON: line 1, column 1: "<<<<<<<" is not a JSON value.');
   });
 
   test("refuses NaN and Infinity as tokens", () => {
-    expect(refusal(() => readJson('{"n": NaN}', Doc, "f.json"))).toStartWith("f.json isn't JSON: ");
-    expect(refusal(() => readJson('{"n": Infinity}', Doc, "f.json"))).toStartWith("f.json isn't JSON: ");
+    expect(refusal(() => readJson('{"n": NaN}', Doc, "f.json"))).toBe('f.json isn\'t JSON: line 1, column 7: "NaN" is not a JSON value.');
+    expect(refusal(() => readJson('{"n": Infinity}', Doc, "f.json"))).toBe('f.json isn\'t JSON: line 1, column 7: "Infinity" is not a JSON value.');
   });
+
+  const notJson: [string, string, string][] = [
+    ["a trailing comma", '{\n  "a": 1,\n}', 'line 3, column 1: expected a key in double quotes, not "}"'],
+    ["a key in single quotes", "{'a': 1}", 'line 1, column 2: expected a key in double quotes, not "\'"'],
+    ["a key with no colon", '{"a" 1}', 'line 1, column 6: expected `:` after the key, not "1"'],
+    ["a missing comma in an object", '{"a": 1\n "b": 2}', 'line 2, column 2: expected `,` or `}`, not "\\""'],
+    ["a missing comma in a list", "[1 2]", 'line 1, column 4: expected `,` or `]`, not "2"'],
+    ["an empty slot in a list", "[1,]", 'line 1, column 4: expected a value, not "]"'],
+    ["a number with a leading zero", '{"a": 01}', 'line 1, column 7: "01" is not a JSON value'],
+    ["a raw tab in a string", '{"a": "x\ty"}', 'line 1, column 9: "\\t" can\'t be in a string without an escape'],
+    ["an escape JSON lacks", '{"a": "\\x"}', 'line 1, column 8: a backslash can\'t come before "x"'],
+    ["a second value", '{"a": 1} {"b": 2}', 'line 1, column 10: expected the end of the text, not "{"'],
+    ["a column after wide characters", '{"é😀": NaN}', 'line 1, column 8: "NaN" is not a JSON value'],
+    ["no text", " \n", "it's empty"],
+    ["an object cut short", '{"a": 1,\n "b": "ha', "the object that opens at line 1, column 1 never closes, so it may be cut short"],
+    ["a list cut short", "\n  [1, tr", "the list that opens at line 2, column 3 never closes, so it may be cut short"],
+    ["a string cut short in an escape", '"a\\u00', "the string that opens at line 1, column 1 never closes, so it may be cut short"],
+  ];
+  for (const [what, text, says] of notJson) {
+    test(`says where text with ${what} stops being JSON`, () => {
+      expect(refusal(() => readJson(text, table, "f.json"))).toBe(`f.json isn't JSON: ${says}.`);
+    });
+  }
 
   test("names the path of a value of the wrong type, and what it is", () => {
     expect(refusal(() => readJson('{"name": 7, "tags": [], "on": true}', Doc, "f.json"))).toBe("f.json: name must be a string, not 7.");
