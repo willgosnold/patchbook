@@ -667,6 +667,50 @@ describe("IntentWithoutAModelTest", () => {
       expect(run.stderr).toBe("patchbook: --intent needs a change name: patchbook intent <change> --intent ...\n");
       expect(tree(t.repo.path)).toEqual(before);
     });
+
+    vendorTest("intent with no model says how to write each change's and entry's intent by hand, and that works (#354)", (t) => {
+      const entries = edit(t);
+      t.repo.write("skills/hello/notes.txt", "added by hand\n");
+      breakModel(t, "exit");
+      t.pb(["record"], { cwd: t.repo.path });
+      t.env["PATCHBOOK_PROVIDER"] = "none";
+      const before = tree(t.repo.path);
+      const run = t.pb(["intent"], { cwd: t.repo.path, code: 1 });
+      expect(run.stderr).toBe(
+        "patchbook: intent.provider is none, so no model writes intents.\nTo write them yourself:\n"
+          + '  patchbook intent add-skills-hello-notes-txt --intent "<yours>"\n'
+          + "  in .patchbook/blocks/skills/hello/SKILL.md.entries, edit each blank `intent:` line and each `intent (by patchbook):` line to `intent: <yours>`\n",
+      );
+      expect(tree(t.repo.path)).toEqual(before);
+      t.pb(["intent", "add-skills-hello-notes-txt", "--intent", "Keep notes."], { cwd: t.repo.path });
+      writeFileSync(entries, read(entries).replace(/intent \(by patchbook\): [^\n]*/, "intent: Wave twice."));
+      expect(t.pb(["intent"], { cwd: t.repo.path }).stdout).toBe("no intent is empty or by patchbook; nothing to fill\n");
+      expect(status(t)).not.toContain("note");
+      expectBuilds(t);
+    });
+
+    vendorTest("intent for one change with no model names only that change", (t) => {
+      edit(t);
+      t.repo.write("skills/hello/notes.txt", "added by hand\n");
+      breakModel(t, "exit");
+      t.pb(["record"], { cwd: t.repo.path });
+      const run = t.pb(["intent", "add-skills-hello-notes-txt"], { cwd: t.repo.path, code: 1 });
+      expect(run.stderr).toBe('patchbook: claude failed: fake claude: offline.\nTo write it yourself:\n  patchbook intent add-skills-hello-notes-txt --intent "<yours>"\n');
+    });
+
+    vendorTest("record gives an updated entry whose intent was empty an intent patchbook wrote when the model fails (#349)", (t) => {
+      const entries = t.missingScaffoldPatchBuild();
+      writeFileSync(entries, read(entries).replace("intent: Speak T3.\n", "intent: \n"));
+      t.repo.write(SKILL, t.repo.read(SKILL).replace("Say hello in T3.", "Say hi in T3."));
+      breakModel(t, "exit");
+      const run = t.pb(["record"], { cwd: t.repo.path });
+      expect(run.stdout).toMatch(new RegExp(`^entry    ${LABEL} updated\\nintent   by patchbook for ${LABEL} \\(claude failed: fake claude: offline\\)\\. To replace it, run \`patchbook intent\` or edit its line to \`intent: <yours>\`\\n$`));
+      expect(read(entries)).toMatch(/rules: t3\nintent \(by patchbook\): Rewrites the paragraph that starts "[^"\n]+" in hello\/SKILL\.md\.\n/);
+      expect(status(t)).toMatch(NOTE);
+      expect(status(t)).toEndWith("no problems\n");
+      t.pb(["build"], { cwd: t.repo.path });
+      expect(t.repo.read(SKILL)).toContain("Say hi in T3.");
+    });
   });
 
   describe("the model call", () => {
