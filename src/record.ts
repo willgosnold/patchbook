@@ -655,25 +655,42 @@ export function fill(book: Book, change: string | null, intent: string | null): 
   if (given && change === null) throw new Fail("--intent needs a change name: patchbook intent <change> --intent ...");
 
   const empty = target ? [target] : Array.from(changes.values()).filter((c) => c.intent?.by !== "author");
-  const filled = empty.map((c): [Change, string] => [c, given ?? writeIntents(book, changes, null, [{ key: c.name, was: "", parts: changeParts(c) }]).intents.get(c.name)!]);
-  const files: { rel: string; entries: Map<string, Entry>; intent: string }[] = [];
-  for (const rel of target ? [] : blockFiles(book)) {
+  const open = (e: Entry) => e.intent.by === "patchbook" || !e.intent.text;
+  const blocks = (target ? [] : blockFiles(book)).flatMap((rel) => {
     const entries = readEntries(entriesPath(book, rel));
-    const open = (e: Entry) => e.intent.by === "patchbook" || !e.intent.text;
-    const bare = Array.from(entries.values()).filter(open);
-    if (!bare.length) continue;
-    const parts = bare.map((e) => entryPart(rel, e.upstream, e.patched));
-    const text = given ?? writeIntents(book, changes, { name: null, named: false, parts }, []).intents.get(PARAGRAPHS)!;
-    files.push({ rel, entries: new Map(Array.from(entries, ([h, e]) => [h, open(e) ? { ...e, intent: byAuthor(text) } : e])), intent: text });
-  }
+    return Array.from(entries.values()).some(open) ? [{ rel, entries }] : [];
+  });
+  if (!empty.length && !blocks.length) return "no intent is empty or by patchbook; nothing to fill\n";
 
-  if (!filled.length && !files.length) return "no intent is empty or by patchbook; nothing to fill\n";
+  let filled: [Change, string][];
+  let files: { rel: string; entries: Map<string, Entry>; intent: string }[];
+  try {
+    filled = empty.map((c) => [c, given ?? writeIntents(book, changes, null, [{ key: c.name, was: "", parts: changeParts(c) }]).intents.get(c.name)!]);
+    files = blocks.map(({ rel, entries }) => {
+      const parts = Array.from(entries.values()).filter(open).map((e) => entryPart(rel, e.upstream, e.patched));
+      const text = given ?? writeIntents(book, changes, { name: null, named: false, parts }, []).intents.get(PARAGRAPHS)!;
+      return { rel, entries: new Map(Array.from(entries, ([h, e]) => [h, open(e) ? { ...e, intent: byAuthor(text) } : e])), intent: text };
+    });
+  } catch (e) {
+    if (e instanceof ModelFailed) throw new Fail(`${e.message}\n${byHand(empty, blocks.map((b) => b.rel))}`);
+    throw e;
+  }
   for (const [c, text] of filled) {
     c.intent = byAuthor(text);
     saveChange(c);
   }
   for (const f of files) saveParagraphs(entriesPath(book, f.rel), f.entries);
   return filled.map(([c, text]) => `intent   ${c.name}: ${text}\n`).join("") + files.map((f) => `entries  ${f.rel}: ${f.intent}\n`).join("");
+}
+
+/** How to write by hand the intents `patchbook intent` fills: `--intent` for a change, and an edit of the entries file for block entries,
+ * since `--intent` needs a change name. */
+function byHand(changes: readonly Change[], files: readonly string[]): string {
+  const steps = [
+    ...changes.map((c) => `patchbook intent ${c.name} --intent "<yours>"`),
+    ...files.map((rel) => `in ${PB}/blocks/${rel}.entries, edit each blank \`intent:\` line and each \`intent (by patchbook):\` line to \`intent: <yours>\``),
+  ];
+  return `To write ${steps.length === 1 ? "it" : "them"} yourself:\n${steps.map((s) => `  ${s}`).join("\n")}`;
 }
 
 export function record(
@@ -930,20 +947,21 @@ function mapLine(changed: readonly Changed[], i: number): number {
 
 /** Each entry with its intent. A new one takes `intent`, or else what patchbook writes from its paragraph edit. An updated one takes its
  * rewrite, else keeps an intent someone wrote, else has one patchbook wrote replaced by the `given` intent or written again, else takes
- * `intent`, if there is one, in place of its blank. Returns the keys of the entries whose intent patchbook wrote. */
+ * `intent`, if there is one, in place of its blank, or else what patchbook writes. Returns the keys of the entries whose intent patchbook
+ * wrote. */
 function withIntent(
   plan: Plan, path: string, intent: string | null, given: string | null, rewrite: (key: string) => string | null,
 ): { entries: Map<string, Entry>; drafted: string[] } {
   const drafted: string[] = [];
   const entries = new Map(Array.from(plan.entries, ([h, { was, ...d }]): [string, Entry] => {
-    const said = was === undefined ? intent : rewrite(h) ?? (was.by === "patchbook" ? given : null);
+    const said = was === undefined ? intent : rewrite(h) ?? (was.by === "patchbook" ? given : was.text ? null : intent);
     let own: Intent;
     if (d.intent !== null) own = d.intent;
     else if (said !== null) own = byAuthor(said);
-    else if (was === undefined || was.by === "patchbook") {
+    else if (was === undefined || was.by === "patchbook" || !was.text) {
       own = { text: intentFromParagraph(path, d.upstream, d.patched), by: "patchbook" };
       drafted.push(h);
-    } else own = was.text || intent === null ? was : byAuthor(intent);
+    } else own = was;
     return [h, { ...d, intent: own }];
   }));
   return { entries, drafted };

@@ -1287,12 +1287,12 @@ describe.skipIf(!inSandbox)("writeIntents", () => {
 
   test("shows the last 500 characters of a failed model's errors without splitting one", async () => {
     const book = await answering(`printf '${"😀".repeat(600)}!' >&2; exit 1`);
-    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`sh failed: ${"😀".repeat(499)}!. Pass --intent instead.`);
+    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`sh failed: ${"😀".repeat(499)}!.`);
   });
 
   test("shows the first 500 characters of an unusable reply without splitting one", async () => {
     const book = await answering(`printf '!${"😀".repeat(600)}'`);
-    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`.\n!${"😀".repeat(499)}\nPass a name and --intent instead.`);
+    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`.\n!${"😀".repeat(499)}`);
   });
 
   test("lists a change with no intent as (no intent yet) in the prompt, never None or nothing", async () => {

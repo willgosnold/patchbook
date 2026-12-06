@@ -95,10 +95,10 @@ export type Source = "env" | "project" | "user" | "default";
 // The most specific source wins: the env var, then the project's .patchbook/config.toml, then the
 // user's config, then the default.
 export const SETTINGS: { readonly [N in Name]: Setting<Values[N]> } = {
-  "intent.provider": { env: "PATCHBOOK_PROVIDER", kind: text, default: null, help: "claude or codex: the CLI that writes intents (default: claude if installed), or none to leave intents empty" },
+  "intent.provider": { env: "PATCHBOOK_PROVIDER", kind: text, default: null, help: "claude or codex: the CLI that writes intents (default: claude if installed), or none so record writes intents from the edits" },
   "intent.model": { env: "PATCHBOOK_MODEL", kind: text, default: null, help: "the model that writes intents (default: the provider's)" },
   "intent.effort": { env: "PATCHBOOK_EFFORT", kind: text, default: null, help: "its reasoning effort (default: the provider's)" },
-  "intent.timeout": { env: "PATCHBOOK_INTENT_TIMEOUT", kind: seconds, default: 60, help: "seconds to wait for the model before leaving the intent empty" },
+  "intent.timeout": { env: "PATCHBOOK_INTENT_TIMEOUT", kind: seconds, default: 60, help: "seconds to wait for the model before patchbook writes the intent from the edits" },
   "hook.enabled": { env: "PATCHBOOK_HOOK", kind: flag, default: true, help: "record and build on each commit" },
   "start.install_skill": { env: "PATCHBOOK_SKILL", kind: flag, default: true, help: "clone and init install the patchbook-update skill" },
   "start.agents": { env: null, kind: list, default: ["claude-code", "codex"], help: "the agents clone and init install the skill for" },
