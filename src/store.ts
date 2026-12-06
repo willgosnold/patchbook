@@ -323,6 +323,7 @@ function fetchSharingShallow(shallowFile: string, fetch: () => void): void {
   const minutes = SHALLOW_STALE_MS / 60_000;
   // Past the stale age, so a lock that a crash leaves while this fetch waits is refused as stale.
   const deadline = Date.now() + 2 * SHALLOW_STALE_MS;
+  const busy = (e: Fail) => new Fail(`${e.message}\nOther fetches into that repo kept it busy for ${2 * minutes} minutes. Run the command again.`);
   let said = false;
   for (;;) {
     const before = statOf(shallowFile);
@@ -340,13 +341,14 @@ function fetchSharingShallow(shallowFile: string, fetch: () => void): void {
               + "If no git or patchbook is still running on that repo, delete it and run the command again.",
           );
         }
+        if (Date.now() > deadline) throw busy(e);
         if (!said) {
           warn(`patchbook: another fetch holds ${lock}. Waiting for it to finish.\n`);
           said = true;
         }
         Bun.sleepSync(50 + Math.random() * 200);
       }
-      if (Date.now() > deadline) throw new Fail(`${e.message}\nOther fetches into that repo kept it busy for ${2 * minutes} minutes. Run the command again.`);
+      if (Date.now() > deadline) throw busy(e);
       Bun.sleepSync(Math.random() * 100);
     }
   }

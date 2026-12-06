@@ -1501,9 +1501,17 @@ exec '${Bun.which("git")}' "$@"
     try {
       const lock = join(emptyStore(t), "shallow.lock");
       writeFileSync(lock, "");
-      setTimeout(() => rmSync(lock), 1500);
+      const fetches = join(t.tmp, "fetches");
+      const git = sh(["sh", "-c", "command -v git"], { cwd: t.tmp }).stdout.trim();
+      writeFileSync(join(t.tmp, "bin", "git"), `#!/bin/sh\n[ "$1" = fetch ] && echo fetch >> '${fetches}'\nexec '${git}' "$@"\n`, { mode: 0o755 });
+      const release = setInterval(() => {
+        if (!existsSync(fetches)) return;
+        clearInterval(release);
+        setTimeout(() => rmSync(lock), 1000);
+      }, 20);
       const run = await pbAsync(t, ["upstream", "plugin"]);
-      expect(run).toEqual({ code: 0, stderr: expect.any(String) });
+      expect(run).toEqual({ code: 0, stderr: expect.stringContaining(`another fetch holds ${lock}`) });
+      expect(read(fetches)).toBe("fetch\nfetch\n");
     } finally {
       t.cleanup();
     }
