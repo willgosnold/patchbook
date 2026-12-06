@@ -159,7 +159,7 @@ async function cmdInit(args: {
   git(["fetch", "--quiet", "--end-of-options", args.upstream, args.branch], { cwd: root });
   const base = git(["merge-base", "HEAD", "FETCH_HEAD"], { cwd: root });
   const first = book.upstreams[0]!;
-  refuseFoldedUpstream(first.mounted(first.files(base)).keys());
+  refuseFoldedUpstream(first.mounted(first.files(base)).keys(), first.path);
   const installed = await allOrNothing(book, "init", book.upstreams, async (undo) => {
     book.writeLock(name, base, first.treeOf(base));
     if (!hasRemote) git(["remote", "add", "--end-of-options", "upstream", args.upstream], { cwd: root });
