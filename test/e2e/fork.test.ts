@@ -5457,6 +5457,25 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     });
   }
 
+  const hostileGit: [string, (t: ForkCase) => void][] = [
+    ["the global git config", (t) => {
+      writeFileSync(join(t.tmp, "gitconfig"), "[merge]\n\tconflictStyle = diff3\n");
+      t.env["GIT_CONFIG_GLOBAL"] = join(t.tmp, "gitconfig");
+    }],
+    ["the repo's git config", (t) => sh(["git", "config", "merge.conflictStyle", "zdiff3"], { cwd: t.fork.path })],
+    ["GIT_CONFIG_PARAMETERS", (t) => (t.env["GIT_CONFIG_PARAMETERS"] = "'merge.conflictstyle'='diff3'")],
+  ];
+  for (const [source, hostile] of hostileGit) {
+    forkTest(`sync writes two-way conflict markers whatever ${source} says`, (t) => {
+      t.recordFeature();
+      upstreamApp(t, "two", "2");
+      hostile(t);
+      expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflicts, 0 gone.");
+      expect(read(join(t.fork.path, ".patchbook/changes/feature/ours/app.txt.pb")))
+        .toBe("one\n<<<<<<< ours\nTWO\n=======\n2\n>>>>>>> upstream\nthree\nfour\nfive\nsix\nseven\n");
+    });
+  }
+
   forkTest("a hand-written replace over a conflicted upstream-path file edit unblocks build, status and the hook", (t) => {
     t.recordFeature();
     upstreamApp(t, "two", "2");
