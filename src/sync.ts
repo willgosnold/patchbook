@@ -569,8 +569,10 @@ function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
   if (!links.length) return null;
   let shipped: ReadonlyMap<string, File> = new Map();
   try {
-    const commit = readJson(readText(join(j, "pin")), JOURNAL, "its record").from.split(" ")[0]!;
-    if (commit) shipped = u.files(commit);
+    const { from } = readJson(readText(join(j, "pin")), JOURNAL, "its record");
+    const now = locked(u);
+    const commit = from.split(" ")[0]!;
+    if (commit && (from === now || (now === null && lexists(join(j, "lock"))))) shipped = u.files(commit);
   } catch (e) {
     if (!(e instanceof Fail)) throw e; // An unread record or pin vouches for no link.
   }
@@ -579,7 +581,7 @@ function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
     const link = readDisk(join(old, rel));
     if (sameFile(shipped.get(rel), link)) continue;
     const target = decode(link.data);
-    const leads = linkLeads(resolve(book.root), join(vendor, dirname(rel)), target);
+    const leads = linkLeads(resolve(book.root), vendor, join(vendor, dirname(rel)), target);
     if (leads) {
       return `its old/${rel} is a link to ${quote(target)} that upstream doesn't ship, which ${leads} from ${relative(book.root, join(u.vendor, rel))}, `
         + "and recovery would move it back into the vendored copy";
@@ -588,12 +590,16 @@ function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
   return null;
 }
 
-/** Where a link in `dir` to `target` goes when it leaves `root` or reaches `.git`, or null. A `..` after a name could climb out of a link, so it counts as unknown. */
-function linkLeads(root: string, dir: string, target: string): string | null {
+/**
+ * Where a link in `dir` to `target` goes when it leaves `root` or reaches `.git`, or null. A `..` after a name could climb out of a link, so it
+ * counts as unknown. Inside the vendored copy every link is one of `old/`'s, checked on its own; outside it, the links on disk are followed.
+ */
+function linkLeads(root: string, vendor: string, dir: string, target: string): string | null {
   const parts = target.split("/").filter((s) => s && s !== ".");
   const name = parts.findIndex((s) => s !== "..");
   if (name !== -1 && name < parts.lastIndexOf("..")) return "may lead anywhere, since it climbs back out of a folder";
-  const rel = relative(root, isAbsolute(target) ? normalize(target) : join(dir, target));
+  const lands = isAbsolute(target) ? normalize(target) : join(dir, target);
+  const rel = relative(root, under(relative(vendor, lands), "..") ? resolve(lands) : lands);
   if (under(rel, "..")) return "leads outside the repo";
   if (rel.split("/").some(segmentNamesGit)) return `leads into ${GIT}`;
   return null;

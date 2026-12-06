@@ -3486,12 +3486,19 @@ exec '${Bun.which("git")}' "$@"
     expect(out.stderr).toContain("Put back what you need, then delete .patchbook/sync-extra.");
   });
 
-  for (const [what, target] of [["climbs out of the repo", "../../../outside"], ["climbs out through an in-repo link beside it", "sub/../outside"]] as const) {
+  for (const [what, target] of [
+    ["climbs out of the repo", "../../../outside"],
+    ["climbs out through an in-repo link beside it", "sub/../outside"],
+    ["goes out through a link the repo holds", "../../escape/x"],
+    ["leads into .git", "../../.GIT/hooks"],
+  ] as const) {
     vendorTest(`a sync journal whose old/ holds a relative link that ${what} is left for the user`, (t) => {
       const journal = plantJournal(t, "vendor/extra", true);
       mkdirSync(join(journal, "old"));
       writeFileSync(join(journal, "old/a.md"), "a\n");
       symlinkSync("../..", join(journal, "old/sub"));
+      mkdirSync(join(t.tmp, "outside"));
+      symlinkSync(join(t.tmp, "outside"), join(t.repo.path, "escape"));
       symlinkSync(target, join(journal, "old/leak"));
       const before = tree(t.repo.path);
       const out = t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 });
