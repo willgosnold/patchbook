@@ -105,7 +105,7 @@ export function noticeLeftOut(): void {
   const total = Array.from(leftOut.values()).reduce((n, paths) => n + paths.size, 0);
   const folders = [...leftOut].sort(([a], [b]) => byCodePoint(a, b)).map(([folder, paths]) => `${folder} (${paths.size})`).join(", ");
   leftOut.clear();
-  warn(`patchbook: left ${total} upstream files out of the build because they would land in a vendored copy: ${folders}.\n`);
+  warn(`patchbook: left ${total} upstream file${total === 1 ? "" : "s"} out of the build because they would land in a vendored copy: ${folders}.\n`);
 }
 
 const HOOKS = ["placeholder", "blockTerms", "finish", "check"] as const;

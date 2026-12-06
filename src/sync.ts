@@ -337,8 +337,8 @@ export function syncUpstream(book: Book, u: Upstream, ref: string | null, change
       book.writeLock(u.name, commit, tree);
     }
   });
-  say(`${u.name}: pinned ${commit.slice(0, 7)}. ${report.upstream.length} upstream files changed, `
-    + `${report.merged.length} of ours merged cleanly, ${report.conflicts.length} conflicts, ${report.gone.length} gone.\n`);
+  say(`${u.name}: pinned ${commit.slice(0, 7)}. ${report.upstream.length} upstream file${report.upstream.length === 1 ? "" : "s"} changed, `
+    + `${report.merged.length} of ours merged cleanly, ${report.conflicts.length} conflict${report.conflicts.length === 1 ? "" : "s"}, ${report.gone.length} gone.\n`);
   for (const c of report.conflicts) {
     say(`  conflict ${c.path} (change ${c.change})${"detail" in c ? `: ${c.detail}` : ""}\n`);
   }
@@ -407,7 +407,7 @@ function userFiles(vendor: string, mirrored: ReadonlyMap<string, File>, unpinned
   return found.sort(byCodePoint);
 }
 
-function namedFiles(folder: string, found: string[]): string {
+export function namedFiles(folder: string, found: string[]): string {
   const shown = found.slice(0, 5).map((p) => (p ? `${folder}/${p}` : folder)).join(", ");
   const more = found.length > 5 ? ` and ${found.length - 5} more` : "";
   return `${found.length === 1 ? "1 file that isn't" : `${found.length} files that aren't`} upstream's: ${shown}${more}`;

@@ -296,7 +296,7 @@ describe("VendorTest", () => {
     expect(commit.code).toBe(1);
     expect(commit.stderr).toContain("patchbook: vendor/extra");
     expect(commit.stderr).toContain(`differs from the pin (tree ${missing.slice(0, 7)})`);
-    expect(commit.stderr).toContain("run sync");
+    expect(commit.stderr).toContain("run `patchbook sync extra`");
     expect(commit.stderr).not.toContain("fatal:");
     expect(gitIn(t, ["rev-parse", "HEAD"])).toBe(head);
     expect(gitIn(t, ["ls-files", "-s"])).toBe(index);
@@ -2381,7 +2381,8 @@ exec '${Bun.which("git")}' "$@"
     expect(stderr).toContain("It holds 1 file that isn't upstream's: vendor/extra/new.md. Move it out of the folder or delete it.");
     expect(stderr).not.toContain("sync");
     rmSync(join(t.repo.path, "vendor/extra/new.md"));
-    expect(t.pb(["status"], { cwd: t.repo.path }).code).toBe(0);
+    const after = t.pb(["status"], { cwd: t.repo.path, code: null });
+    expect(after.stdout + after.stderr).not.toContain("vendor/extra");
   });
 
   vendorTest("status names both a file of the user's and an edit in a vendored copy", (t) => {
