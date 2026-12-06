@@ -1590,6 +1590,21 @@ describe.skipIf(!!process.env["PATCHBOOK_CMD"])("init stopped by a preload, so o
     }
   }
 
+  test("a fork init whose pin write fails partway reports that failure and leaves the repo as it was", () => {
+    const t = new Case();
+    try {
+      const { up, repo } = startingRepo(t, "fork");
+      const before = repoState(repo.path);
+      const init = preloaded(t, repo.path, { TRUNCATE_WRITE: "/.patchbook/upstream.lock" }, ["init", "--upstream", up.path]);
+      expect(init.code).toBe(1);
+      expect(init.stderr).toContain(".patchbook/upstream.lock: no space left on device");
+      expect(init.stdout).toBe("");
+      expect(repoState(repo.path)).toEqual(before);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+
   test("a retried fork init records the skill a killed first run left on disk", () => {
     const t = new Case();
     try {

@@ -20,6 +20,10 @@ export function rmSync(path: string, options?: RmOptions): void {
 export function writeFileSync(path: string, data: string | NodeJS.ArrayBufferView, options?: WriteFileOptions): void {
   if (endsIn(path, "CRASH_BEFORE_WRITE")) process.kill(process.pid, "SIGKILL");
   if (endsIn(path, "FAIL_WRITE")) throw Object.assign(new Error(`EIO: i/o error, open '${path}'`), { errno: -5, code: "EIO", syscall: "open", path });
+  if (endsIn(path, "TRUNCATE_WRITE")) {
+    write(path, "", options);
+    throw Object.assign(new Error(`ENOSPC: no space left on device, write '${path}'`), { errno: -28, code: "ENOSPC", syscall: "write", path });
+  }
   write(path, data, options);
 }
 

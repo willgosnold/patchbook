@@ -98,6 +98,14 @@ function refuseDanglingLinks(root: string): void {
   }
 }
 
+function bestEffort<T>(step: () => T): T | undefined {
+  try {
+    return step();
+  } catch {
+    return undefined;
+  }
+}
+
 async function allOrNothing<T>(book: Book, command: string, vendored: readonly Upstream[], write: (undo: Undo) => Promise<T>): Promise<T> {
   const undo = new Undo();
   const gitFiles = git(["rev-parse", "--path-format=absolute", "--git-path", "config", "--git-path", "index"], { cwd: book.root }).split("\n");
@@ -106,17 +114,17 @@ async function allOrNothing<T>(book: Book, command: string, vendored: readonly U
   try {
     return await printOnSuccess(() => write(undo));
   } catch (e) {
-    const pinned = vendored.map((u) => u.pin().commit);
+    const pinned = vendored.map((u) => bestEffort(() => u.pin().commit));
     const stuck = undo.restore();
-    // The store is shared, so only a reference this run added goes.
-    vendored.forEach((u, i) => {
-      const commit = pinned[i];
-      if (commit && !keptBefore[i]!.has(commit)) release(book, u, commit);
-    });
     if (stuck.length) {
       warn(`patchbook: ${command} couldn't put these back as they were:\n  ` + stuck.join("\n  ")
         + `\nCheck that you can write to them, and put them back yourself before you run ${command} again.\n`);
     }
+    // The store is shared, so only a reference this run added goes. A lock the failure left unreadable keeps the reference, not the error.
+    vendored.forEach((u, i) => {
+      const commit = pinned[i];
+      if (commit && !keptBefore[i]!.has(commit)) bestEffort(() => release(book, u, commit));
+    });
     throw e;
   }
 }
