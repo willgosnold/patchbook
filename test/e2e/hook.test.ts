@@ -1412,6 +1412,48 @@ test("hook status says which hook git runs and whether it calls patchbook", () =
   }
 }, TIMEOUT);
 
+/** Each config shape, and whether the manager would run `patchbook hook run` from it on every commit. */
+const CONFIG_SHAPES = {
+  "lefthook.yml": {
+    dispatcher: LEFTHOOK_DISPATCHER,
+    shapes: [
+      ["an echo of the call", lefthookCommand("pre-commit", "diagnostic", 'echo "patchbook hook run"'), false],
+      ["a comment that names the call", "pre-commit:\n  commands:\n    lint:\n      run: npm test # patchbook hook run\n", false],
+      ["a call that lefthook skips", `${lefthookCommand("pre-commit", "patchbook", "patchbook hook run")}      skip: true\n`, false],
+      ["the call", lefthookCommand("pre-commit", "patchbook", "patchbook hook run"), true],
+    ],
+  },
+  ".pre-commit-config.yaml": {
+    dispatcher: PRE_COMMIT_DISPATCHER,
+    shapes: [
+      ["an echo of the call", preCommitHook("diagnostic", "echo patchbook hook run"), false],
+      ["a comment that names the call", `# entry: patchbook hook run\n${preCommitHook("lint", "npm test")}`, false],
+      ["a call that runs only on some files", preCommitHook("patchbook", "patchbook hook run", `        pass_filenames: false\n        files: ^src/\n`), false],
+      ["the call", preCommitHook("patchbook", "patchbook hook run"), true],
+    ],
+  },
+} as const;
+
+for (const [config, { dispatcher, shapes }] of Object.entries(CONFIG_SHAPES)) {
+  for (const [shape, text, calls] of shapes) {
+    test(`hook status says whether ${config} calls patchbook with ${shape}`, () => {
+      const t = new Case();
+      try {
+        const fork = forkWith(t, {});
+        fork.write(config, text);
+        fork.write(".git/hooks/pre-commit", dispatcher, 0o755);
+        expect(t.pb(["hook", "status"], { cwd: fork.path }).stdout).toContain(`calls patchbook: ${calls ? `yes, in ${config}` : "no"}\n`);
+        const unhooked = `${config} doesn't run \`patchbook hook run\``;
+        const status = t.pb(["status"], { cwd: fork.path, code: null }).stderr;
+        if (calls) expect(status).not.toContain(unhooked);
+        else expect(status).toContain(unhooked);
+      } finally {
+        t.cleanup();
+      }
+    }, TIMEOUT);
+  }
+}
+
 test("hook status says when git runs no hook and does not write one", () => {
   const t = new Case();
   try {

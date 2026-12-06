@@ -228,7 +228,7 @@ describe("VendorTest", () => {
     expect(commit.stderr).toContain("nothing would be left to commit");
     expect(commit.stderr).toContain("vendor/extra");
     expect(commit.stderr).toContain("PATCHBOOK_HOOK=0");
-    expect(commit.stderr).toContain("delete the upstream's vendor line");
+    expect(commit.stderr).toContain("delete the upstream's vendor line in .patchbook/config.toml and stage that file too");
     expect(gitIn(t, ["rev-parse", "HEAD"])).toBe(head);
     expect(gitIn(t, ["diff", "--cached", "--name-only"]).trim().split("\n")).toEqual(pinnedFiles("vendor/extra"));
   });
@@ -295,6 +295,50 @@ describe("VendorTest", () => {
     expect(gitIn(t, ["rev-parse", "HEAD"])).toBe(head);
     expect(gitIn(t, ["ls-files", "-s"])).toBe(index);
   });
+
+  const stageLockBytes = (t: FolderCase, data: Uint8Array | string): void => {
+    writeFileSync(join(t.repo.path, ".patchbook/upstream.lock"), data);
+    gitIn(t, ["add", ".patchbook/upstream.lock"]);
+  };
+  folderTest("an upstream.lock that isn't UTF-8 is refused without a stack trace, staged or not", (t) => {
+    trackExtra(t, "vendor/extra");
+    gitIn(t, ["add", "-A"]);
+    gitIn(t, ["commit", "-qm", "setup"]);
+    stageLockBytes(t, new Uint8Array([0x7b, 0xff, 0x7d]));
+    t.repo.write("note.txt", "a note\n");
+    gitIn(t, ["add", "note.txt"]);
+    const head = gitIn(t, ["rev-parse", "HEAD"]);
+    const said = "patchbook: .patchbook/upstream.lock isn't UTF-8.";
+    const commit = hookedCommit(t, ["-qm", "a lock that isn't UTF-8"]);
+    expect(commit.code).toBe(1);
+    expect(commit.stderr).toContain(said);
+    expect(commit.stderr).not.toMatch(/Error|\n\s+at /);
+    expect(gitIn(t, ["rev-parse", "HEAD"])).toBe(head);
+    const status = t.pb(["status"], { cwd: t.repo.path, code: 1 }).stderr;
+    expect(status).toContain(said);
+    expect(status).not.toMatch(/Error|\n\s+at /);
+  });
+
+  for (const [vendor, sibling, siblingRule, hideRule] of [["ex*", "ex-notes.md", "ex-notes.md", "ex\\*/"], ["ex[t]", "ext", "ext", "ex\\[t\\]/"]] as const) {
+    folderTest(`a vendor folder named ${vendor} is not read as a pattern that matches ${sibling}`, (t) => {
+      trackExtra(t, vendor);
+      gitIn(t, ["add", "-A"]);
+      gitIn(t, ["commit", "-qm", "setup"]);
+      t.repo.write(sibling, "a note\n");
+      t.repo.write(".gitignore", `${hideRule}\n`);
+      const hidden = `.gitignore hides the vendored copy of extra (${vendor}), by the rule ${hideRule} at .gitignore:1`;
+      for (const args of [["status"], ["build"]]) {
+        const out = t.pb(args, { cwd: t.repo.path, code: 1 });
+        expect(out.stderr).toContain(hidden);
+        expect(out.stderr).not.toContain("git add --");
+      }
+      rmSync(join(t.repo.path, vendor), { recursive: true });
+      t.repo.write(".gitignore", `${siblingRule}\n`);
+      const missing = t.pb(["status"], { cwd: t.repo.path, code: 1 }).stderr;
+      expect(missing).toContain(`the vendored copy of extra (${vendor}) is empty or missing`);
+      expect(missing).not.toContain("hides the vendored copy");
+    });
+  }
 
   folderTest("the hook restores the pinned copy through an upstream.lock that is a link", (t) => {
     trackExtra(t, "vendor/extra");
@@ -2351,6 +2395,15 @@ exec '${Bun.which("git")}' "$@"
     expect(status.stderr).toContain(`${hooks}: blockTerms must return an array or iterable of strings, not a string`);
     expect(status.stdout).not.toContain("needs an entry");
   });
+
+  for (const [returned, said] of [["undefined", "undefined"], ["[1]", "one holding 1"]]) {
+    vendorTest(`a blockTerms hook that returns ${returned} says what it must return and what it returned`, (t) => {
+      const hooks = join(t.repo.path, ".patchbook/hooks.ts");
+      writeFileSync(hooks, `export function blockTerms() {\n  return ${returned};\n}\n`);
+      const status = t.pb(["status"], { cwd: t.repo.path, code: 1 });
+      expect(status.stderr).toContain(`${hooks}: blockTerms must return an array or iterable of strings, not ${said}`);
+    });
+  }
 
   vendorTest("a check hook that returns a string is refused as not a list of problems", (t) => {
     writeFileSync(join(t.repo.path, ".patchbook/hooks.ts"), 'export function check() {\n  return "problem";\n}\n');
