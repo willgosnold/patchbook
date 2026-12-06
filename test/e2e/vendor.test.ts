@@ -2893,6 +2893,8 @@ exec '${Bun.which("git")}' "$@"
     [".PATCHBOOK with dots and spaces", "./.PATCHBOOK. . /y"],
     [".patchbook and a backslash", ".patchbook\\x"],
     [".patchbook:x", ".patchbook:x"],
+    ["a name HFS reads as .patchbook", ".patch\u200cbook/x"],
+    ["the NTFS short name of .patchbook", "PATCHB~1"],
   ] as const;
 
   for (const [what, to] of readsAsDotPatchbook) {
@@ -2902,7 +2904,7 @@ exec '${Bun.which("git")}' "$@"
       const before = tree(t.repo.path);
       for (const args of [["build", "--force"], ["status"]]) {
         const out = t.pb(args, { cwd: t.repo.path, code: 1 });
-        expect(out.stderr).toContain(`[output] to ${JSON.stringify(to)} is inside .patchbook`);
+        expect(out.stderr).toContain(`[output] to ${JSON.stringify(to).replace("\u200c", "\\u200c")} is inside .patchbook`);
         expect(tree(t.repo.path)).toEqual(before);
       }
     });

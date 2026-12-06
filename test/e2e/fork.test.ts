@@ -56,6 +56,28 @@ describe("ForkTest", () => {
     });
   }
 
+  for (const vendor of [".patchbook.", ".patchbook /x", ".patchbook./x", ".patchbook:x", ".patch\u200cbook/x", "PATCHB~1"]) {
+    forkTest(`track refuses a vendor folder ${JSON.stringify(vendor)}, which Windows or a Mac reads as .patchbook`, (t) => {
+      const lib = new Repo(join(t.tmp, "lib"));
+      lib.write("a.txt", "a\n");
+      lib.commit("lib");
+      const before = tree(t.fork.path);
+      const tracked = t.pb(["track", "lib", lib.path, "--vendor", vendor], { cwd: t.fork.path, code: 1 });
+      expect(tracked.stderr).toContain(`the vendored copy of lib (${vendor}) is inside .patchbook.`);
+      expect(tree(t.fork.path)).toEqual(before);
+    });
+  }
+
+  forkTest("track takes vendor folders named like .patchbook that no filesystem reads as it", (t) => {
+    const lib = new Repo(join(t.tmp, "lib"));
+    lib.write("a.txt", "a\n");
+    lib.commit("lib");
+    for (const [name, vendor] of [["one", "patchbook"], ["two", "my.patchbook"], ["three", ".patchbook-notes"], ["four", "patchb~5"]] as const) {
+      t.pb(["track", name, lib.path, "--mount", name, "--vendor", vendor], { cwd: t.fork.path });
+      expect(read(join(t.fork.path, vendor, "a.txt"))).toBe("a\n");
+    }
+  });
+
   forkTest("a vendor folder on the root upstream is rejected", (t) => {
     const config = join(t.fork.path, ".patchbook/config.toml");
     writeFileSync(config, read(config).replaceAll('mount = ""', 'mount = ""\nvendor = "vendor"'));
@@ -400,6 +422,8 @@ describe("ForkTest", () => {
     ["copy into .patchbook and a space", "copy app.txt -> .patchbook /config.toml", ".patchbook /config.toml", ".patchbook"],
     ["add into .PatchBook. and a space", "add .PatchBook. ./new.md", ".PatchBook. ./new.md", ".patchbook"],
     ["move into .patchbook..", "move docs/guide.md -> .patchbook../guide.md", ".patchbook../guide.md", ".patchbook"],
+    ["copy into a name HFS reads as .patchbook", "copy app.txt -> .patch\u200cbook/config.toml", ".patch\u200cbook/config.toml", ".patchbook"],
+    ["add into the NTFS short name of .patchbook", "add PATCHB~1/new.md", "PATCHB~1/new.md", ".patchbook"],
     ["copy into .GIT", "copy app.txt -> .GIT/x", ".GIT/x", ".git"],
   ] as const;
   for (const [name, edit, dest, place] of intoKept) {
