@@ -5716,6 +5716,72 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
+  forkTest("renaming an edited copy twice records moves, and the copy keeps following upstream with its edit", (t) => {
+    editedCopy(t);
+    sh(["git", "mv", "app2.txt", "app3.txt"], { cwd: t.fork.path });
+    expect(t.pb(["record", "rename", "--intent", "Rename the copy."], { cwd: t.fork.path }).stdout).toBe("move     app2.txt -> app3.txt\n");
+    expect(changeText(t, "copyedit")).toContain("- file app2.txt\n");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("rename");
+    sh(["git", "mv", "app3.txt", "app4.txt"], { cwd: t.fork.path });
+    expect(t.pb(["record", "rename", "--intent", "Rename the copy again."], { cwd: t.fork.path }).stdout).toBe("move     app3.txt -> app4.txt\n");
+    expect(changeText(t, "rename")).toBe("# rename\n\nintent: Rename the copy again.\n\nedits:\n- move app2.txt -> app3.txt\n- move app3.txt -> app4.txt\n");
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("rename again");
+    upstreamApp(t, "one", "ONE");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("1 of ours merged cleanly, 0 conflicts, 0 gone.");
+    t.pb(["build"], { cwd: t.fork.path });
+    expect([t.fork.read("app.txt"), t.fork.read("app4.txt")]).toEqual([t.up.read("app.txt"), t.up.read("app.txt").replace("six", "SIX")]);
+    expect([existsSync(join(t.fork.path, "app2.txt")), existsSync(join(t.fork.path, "app3.txt"))]).toEqual([false, false]);
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+  });
+
+  forkTest("renaming the folder of an edited folder copy records a folder move, and the copy keeps following upstream", (t) => {
+    const SKILL = "# Skill\n\nstep one\n\nstep two\n\nstep three\n";
+    t.up.write("skills/a/SKILL.md", SKILL);
+    t.up.write("skills/a/notes.md", "notes\n");
+    t.up.commit("skills");
+    t.pb(["sync"], { cwd: t.fork.path });
+    t.fork.commit("sync");
+    handChange(t, "second", "Copy skill a.", ["copy skills/a -> skills/b"]);
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("copy");
+    t.fork.write("skills/b/SKILL.md", SKILL.replace("step three", "STEP THREE"));
+    expect(t.pb(["record", "copyedit", "--intent", "Shout step three in b."], { cwd: t.fork.path }).stdout).toBe("file     skills/b/SKILL.md\n");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("copyedit");
+    sh(["git", "mv", "skills/b", "skills/c"], { cwd: t.fork.path });
+    expect(t.pb(["record", "rename", "--intent", "Rename b to c."], { cwd: t.fork.path }).stdout).toBe("move     skills/b -> skills/c\n");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("rename");
+    t.up.write("skills/a/SKILL.md", SKILL.replace("step one", "STEP ONE"));
+    t.up.commit("upstream edit");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("1 of ours merged cleanly, 0 conflicts, 0 gone.");
+    t.pb(["build"], { cwd: t.fork.path });
+    expect(t.fork.read("skills/c/SKILL.md")).toBe(SKILL.replace("step one", "STEP ONE").replace("step three", "STEP THREE"));
+    expect([t.fork.read("skills/c/notes.md"), existsSync(join(t.fork.path, "skills/b"))]).toEqual(["notes\n", false]);
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+  });
+
+  forkTest("an edited rename of an edited copy records a move and updates the copy's file edit, which keeps following upstream", (t) => {
+    editedCopy(t);
+    sh(["git", "mv", "app2.txt", "app3.txt"], { cwd: t.fork.path });
+    t.fork.write("app3.txt", t.fork.read("app3.txt").replace("four", "FOUR"));
+    expect(t.pb(["record", "rename", "--intent", "Rename the copy."], { cwd: t.fork.path }).stdout).toBe("move     app2.txt -> app3.txt\nfile     app3.txt (in copyedit)\n"
+      + "intent   may be stale: copyedit (the given intent is for the change being recorded). Edit them by hand to cover these edits\n");
+    expect(changeText(t, "rename")).toBe("# rename\n\nintent: Rename the copy.\n\nedits:\n- move app2.txt -> app3.txt\n");
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("rename");
+    upstreamApp(t, "one", "ONE");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("1 of ours merged cleanly, 0 conflicts, 0 gone.");
+    t.pb(["build"], { cwd: t.fork.path });
+    expect(t.fork.read("app3.txt")).toBe(t.up.read("app.txt").replace("four", "FOUR").replace("six", "SIX"));
+    expect(existsSync(join(t.fork.path, "app2.txt"))).toBe(false);
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+  });
+
   forkTest("an edited copy of another upstream's file follows that upstream through a hooked commit and a sync of both", (t) => {
     const NOTES = "one\ntwo\nthree\nfour\nfive\n";
     const lib = new Repo(join(t.tmp, "lib"));
