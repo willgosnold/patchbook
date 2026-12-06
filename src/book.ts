@@ -73,10 +73,12 @@ const ntfsDotGit = (segment: string) => segment.split("\\").some((part) => NTFS_
 const NTFS_DOT_PATCHBOOK = new RegExp(`^\\.patchbook${NTFS_TAIL}`, "iu");
 /** Whether `path` is `.patchbook` or under it, in a spelling Windows or a Mac reads as the same folder. */
 const inPatchbook = (path: string) => NTFS_DOT_PATCHBOOK.test(path.split("/")[0]!.split("\\")[0]!);
-export function refuseFoldedUpstream(paths: Iterable<string>): void {
+/** `paths` are where a fork builds upstream's files, which sit under `from` in upstream. */
+export function refuseFoldedUpstream(paths: Iterable<string>, from = ""): void {
   const folded = Array.from(paths).find((p) => inPatchbook(p) && !under(p, PB));
   if (folded !== undefined) {
-    throw new Fail(`upstream has ${folded}, which is ${PB} on macOS and Windows. patchbook can't fork an upstream with a folder that is ${PB} on macOS and Windows.`);
+    const where = from ? `${joinPath(from, folded)}, which this fork builds at ${folded}, and that` : `${folded}, which`;
+    throw new Fail(`upstream has ${where} is ${PB} on macOS and Windows. patchbook can't fork an upstream with a folder that is ${PB} on macOS and Windows.`);
   }
 }
 /** Whether a part of path is a name git reads as `.git`. git's fsck warns `hasDotgit` on each one on every platform, and git refuses to stage most of them. */
@@ -660,7 +662,7 @@ export class Book {
 
   /** Pass `noted = false` for a tree the build will not use, so the notice counts only what it leaves out and neither a path git reads as `.git` nor a folder that reads as `.patchbook` is refused. */
   buildable(u: Upstream, files: ReadonlyMap<string, File>, noted = true): Map<string, File> {
-    if (noted && this.layout.kind === "fork") refuseFoldedUpstream(files.keys());
+    if (noted && this.layout.kind === "fork" && u.mount === "") refuseFoldedUpstream(files.keys(), u.path);
     const kept = new Map<string, File>();
     for (const [p, f] of files) {
       const vendored = this.vendorHolding(p);

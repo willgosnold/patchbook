@@ -3,7 +3,7 @@ import { chmodSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import type { Problem } from "./api.ts";
 import {
-  assemble, type Assembly, buildLockPath, type BuildLock, builtAs, type Changes, changesOf, cmdBuild, describe, handEdits, inRepo, parseBuildLock, readBuildLock, refuseFolderToFile, writeOutput,
+  assemble, type Assembly, buildLockPath, type BuildLock, builtAs, type Changes, changesOf, cmdBuild, describe, handEdits, inRepo, builtPaths, readBuildLock, refuseFolderToFile, writeOutput,
 } from "./assemble.ts";
 import { ATTRIBUTES_FILE, Book, buildInputs, keepAttributes, NoBook, PB, parseLock, placeholderOutputs, under } from "./book.ts";
 import { type Change, readChanges, SERIES_CONFLICT } from "./changes.ts";
@@ -622,7 +622,7 @@ function committable(book: Book, staged: ReadonlyMap<string, File>, paths: strin
 
 function committedBuildLock(book: Book): BuildLock {
   const found = spawn(["git", "cat-file", "blob", `HEAD:${relative(book.root, buildLockPath(book))}`], { cwd: book.root });
-  return found.code === 0 ? parseBuildLock(decode(found.stdout)) : new Map();
+  return found.code === 0 ? builtPaths(book, decode(found.stdout)) : new Map();
 }
 
 function isFolder(book: Book, p: string): boolean {
@@ -991,7 +991,8 @@ async function runHook(undo: Undo) {
   for (const p of edited.filter((p) => !a.out.has(p))) {
     const reserved = book.reservedOutput(p);
     if (reserved?.refuse) {
-      throw new Fail(`refusing this commit: ${p} ${sinceHead.get(p)?.head ? "is in HEAD" : "is new"}, but a change can't write into ${reserved.place}.\n`
+      const inHead = sinceHead.has(p) ? sinceHead.get(p)!.head !== null : staged.has(p);
+      throw new Fail(`refusing this commit: ${p} ${inHead ? "is in HEAD" : "is new"}, but a change can't write into ${reserved.place}.\n`
         + `Move ${p} out of there, or skip the hook once with PATCHBOOK_HOOK=0.`);
     }
   }

@@ -2195,6 +2195,10 @@ describe("refuseFoldedUpstream", () => {
     },
   );
 
+  test("names the upstream path when the fork follows a folder of upstream", () => {
+    expect(() => refuseFoldedUpstream(["app.txt", ".PATCHBOOK/x"], "sub")).toThrow("upstream has sub/.PATCHBOOK/x, which this fork builds at .PATCHBOOK/x, and that is .patchbook on macOS and Windows.");
+  });
+
   test.each([".patchbook/config.toml", ".patchbookx/a", ".patchbook.x/a", "x/.PATCHBOOK/a"])("takes an upstream that holds %p", (path) => {
     expect(() => refuseFoldedUpstream(["app.txt", path])).not.toThrow();
   });

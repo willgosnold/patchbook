@@ -374,8 +374,13 @@ const LOCK_LINE = /^(\d{6}) (\S+) (.*)$/;
 
 export function readBuildLock(book: Book): Map<string, Stamp> | null {
   const path = buildLockPath(book);
-  return exists(path) ? parseBuildLock(readText(path)) : null;
+  return exists(path) ? builtPaths(book, readText(path)) : null;
 }
+
+/** A lock written before `.PATCHBOOK/` and the other spellings were refused can list them. No build writes there now, so those
+ * entries are not output, and a file at one is a hand edit to refuse, not a stale build file to delete. */
+export const builtPaths = (book: Book, text: string): Map<string, Stamp> =>
+  new Map(Array.from(parseBuildLock(text)).filter(([p]) => !book.reservedOutput(p)?.refuse));
 
 export function parseBuildLock(text: string): Map<string, Stamp> {
   const entries = new Map<string, Stamp>();
