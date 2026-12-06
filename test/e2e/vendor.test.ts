@@ -2385,6 +2385,17 @@ exec '${Bun.which("git")}' "$@"
     expect(after.stdout + after.stderr).not.toContain("vendor/extra");
   });
 
+  folderTest("status names a file of the user's in a committed vendored copy with an empty store", (t) => {
+    trackExtra(t, "vendor/extra");
+    gitIn(t, ["add", "-A"]);
+    gitIn(t, ["commit", "-qm", "track"]);
+    rmSync(join(t.tmp, "store"), { recursive: true, force: true });
+    t.repo.write("vendor/extra/new.md", "mine\n");
+    const stderr = t.pb(["status"], { cwd: t.repo.path, code: 1 }).stderr;
+    expect(stderr).toContain("It holds 1 file that isn't upstream's: vendor/extra/new.md. Move it out of the folder or delete it.");
+    expect(stderr).not.toContain("Never edit");
+  });
+
   vendorTest("status names both a file of the user's and an edit in a vendored copy", (t) => {
     const extra = new Repo(join(t.tmp, "extra"));
     extra.write("a.md", "a\n");

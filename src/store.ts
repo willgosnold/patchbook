@@ -400,15 +400,21 @@ export class Upstream {
     return found.files;
   }
 
-  /** How a vendored copy that doesn't hash to the pin differs from it: files the pin lacks, and whether any of the pin's files changed or went. */
+  /**
+   * How a vendored copy that doesn't hash to the pin differs from it: files the pin lacks, and whether any of the pin's files changed or went.
+   * The pin tree is read from the repo, which holds it once the copy is committed, so a fresh clone with an empty store still gets the answer.
+   */
   private unlikePin(files: Files, pinTree: string): { added: string[]; edited: boolean } {
-    let pinned: Files;
-    try {
-      pinned = treeBlobs(this.gitDir(), pinTree, "");
-    } catch (e) {
-      if (e instanceof Fail) return { added: [], edited: true };
-      throw e;
-    }
+    const read = (gd: string) => {
+      try {
+        return treeBlobs(gd, pinTree, "");
+      } catch (e) {
+        if (e instanceof Fail) return null;
+        throw e;
+      }
+    };
+    const pinned = read(this.book.root) ?? (this.inRepo ? null : read(this.gitDir()));
+    if (!pinned) return { added: [], edited: true };
     const added = [...files.keys()].filter((p) => !pinned.has(p)).sort(byCodePoint);
     const exec = this.book.tracksExecBit();
     return { added, edited: [...pinned].some(([p, f]) => !sameFile(files.get(p), f, exec)) };
