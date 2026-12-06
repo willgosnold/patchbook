@@ -11,14 +11,14 @@ import { arg, command, flag, option, parseArgv, type Program } from "./lib/args.
 import { Fail } from "./lib/fail.ts";
 import { exists, isSymlink, lexists, readText, resolve, writeText } from "./lib/fs.ts";
 import { git, refuseCredentials } from "./lib/proc.ts";
-import { endQuietlyOnClosedPipe, say, warn } from "./lib/term.ts";
+import { endQuietlyOnClosedPipe, printOnSuccess, say, warn } from "./lib/term.ts";
 import { quoteToml } from "./lib/toml.ts";
 import { cmdIntent, cmdRecord } from "./record.ts";
 import { checkUpstreamRemote, notThisRepo } from "./remote.ts";
 import { cmdConfig } from "./settings.ts";
 import { cmdSkill, folderFail, installSkill, recordSkill, SCHEDULE, leftBehindSkill } from "./skill.ts";
 import { absoluteRemote, defaultName, cmdUpstream, type Upstream, upstreamFolder } from "./store.ts";
-import { cmdCheck, cmdSync, syncUpstream } from "./sync.ts";
+import { cmdCheck, cmdSync, release, syncUpstream } from "./sync.ts";
 import { Undo } from "./undo.ts";
 
 // The release build replaces process.env.PATCHBOOK_VERSION at compile time with --define.
@@ -102,10 +102,17 @@ async function allOrNothing<T>(book: Book, command: string, vendored: readonly U
   const undo = new Undo();
   const gitFiles = git(["rev-parse", "--path-format=absolute", "--git-path", "config", "--git-path", "index"], { cwd: book.root }).split("\n");
   for (const p of [resolve(book.dir), ...gitFiles, ...vendored.flatMap((u) => (u.vendor ? [u.vendor] : []))]) undo.hold(p);
+  const keptBefore = vendored.map((u) => u.keptCommits());
   try {
-    return await write(undo);
+    return await printOnSuccess(() => write(undo));
   } catch (e) {
+    const pinned = vendored.map((u) => u.pin().commit);
     const stuck = undo.restore();
+    // The store is shared, so only a reference this run added goes.
+    vendored.forEach((u, i) => {
+      const commit = pinned[i];
+      if (commit && !keptBefore[i]!.has(commit)) release(book, u, commit);
+    });
     if (stuck.length) {
       warn(`patchbook: ${command} couldn't put these back as they were:\n  ` + stuck.join("\n  ")
         + `\nCheck that you can write to them, and put them back yourself before you run ${command} again.\n`);
@@ -182,14 +189,14 @@ async function cmdTrack(args: { name: string; url: string; branch: string; path:
   args.path = upstreamFolder(args.path);
   const book = await Book.find();
   book.refuseLinkedTop();
-  installHookOrWarn(book);
   if (book.upstreams.some((u) => u.name === args.name)) throw new Fail(`already following an upstream called ${args.name}`);
   const config = join(book.dir, "config.toml");
   const mount = args.mount ?? args.name;
   const text = readText(config).replace(/\n+$/, "") + "\n\n" + upstreamToml(args.name, args.url, args.path, args.branch, mount, args.vendor);
   const candidate = await Book.fromText(book.root, text);
   for (const u of candidate.upstreams) if (u.vendor) refuseNestedGit(book.root, u.name, u.vendor);
-  await allOrNothing(candidate, "track", [candidate.upstream(args.name)], async () => {
+  await allOrNothing(candidate, "track", [candidate.upstream(args.name)], async (undo) => {
+    installHookOrWarn(book, undo);
     candidate.dropPin(args.name);
     syncUpstream(candidate, candidate.upstream(args.name), args.branch, []);
     writeText(config, text);
