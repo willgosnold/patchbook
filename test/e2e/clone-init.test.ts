@@ -516,6 +516,44 @@ test("init rejects a vendor folder inside the output before it writes anything",
   }
 }, TIMEOUT);
 
+for (const vendor of [".patchbook.", ".patch\u200cbook", "PATCHB~1"]) {
+  test(`init refuses a vendor folder ${JSON.stringify(vendor)}, which Windows or a Mac reads as .patchbook`, () => {
+    const t = new Case();
+    try {
+      const up = new Repo(join(t.tmp, "upstream"));
+      up.write("a.txt", "a\n");
+      up.commit("start");
+      const repo = new Repo(join(t.tmp, "adapted"));
+      repo.write("README.md", "mine\n");
+      repo.commit("start");
+      const before = tree(repo.path);
+      const init = t.pb(["init", "--upstream", up.path, "--output-to", "out", "--vendor", vendor], { cwd: repo.path, code: 1 });
+      expect(init.stderr).toContain(`the vendored copy of upstream (${vendor}) is inside .patchbook.`);
+      expect(tree(repo.path)).toEqual(before);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+}
+
+for (const path of [".patch\u200cbook/config.toml", "PATCHB~1/config.toml"]) {
+  test(`clone refuses an upstream with ${JSON.stringify(path)} and writes nothing`, () => {
+    const t = new Case();
+    try {
+      const up = new Repo(join(t.tmp, "upstream"));
+      up.write("app.txt", "one\n");
+      up.write(path, "upstream = true\n");
+      up.commit("start");
+      const refused = t.pb(["clone", up.path, "fork"], { cwd: t.tmp, code: 1 });
+      expect(refused.stderr).toContain(path);
+      expect(refused.stderr).toContain(cantFork);
+      expect(existsSync(join(t.tmp, "fork"))).toBe(false);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+}
+
 test("init rejects a vendor folder inside the output when --output-from is set", () => {
   const t = new Case();
   try {

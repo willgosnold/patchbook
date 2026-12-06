@@ -2124,6 +2124,14 @@ describe("unsafeVendor", () => {
     ["the patchbook in title case", ".Patchbook", "is inside .patchbook"],
     ["the patchbook in capitals", ".PATCHBOOK", "is inside .patchbook"],
     ["a folder in the patchbook in capitals", ".PATCHBOOK/vendor", "is inside .patchbook"],
+    ["the patchbook and a dot", ".patchbook.", "is inside .patchbook"],
+    ["a folder in the patchbook and a space", ".patchbook /x", "is inside .patchbook"],
+    ["a folder in the patchbook and a dot", ".patchbook./x", "is inside .patchbook"],
+    ["a stream on the patchbook", ".patchbook:x", "is inside .patchbook"],
+    ["a name HFS reads as the patchbook", ".patch\u200cbook", "is inside .patchbook"],
+    ["a folder in a name HFS reads as the patchbook", "\ufeff.PATCHBOOK/x", "is inside .patchbook"],
+    ["the NTFS short name of the patchbook", "PATCHB~1", "is inside .patchbook"],
+    ["a folder in the fourth NTFS short name of the patchbook", "patchb~4. /x", "is inside .patchbook"],
     ["the git dir", ".git", "is inside .git"],
     ["a folder in the git dir", "lib/.GIT/vendor", "is inside .git"],
     ["a name HFS reads as git", ".g\u200cit", "is inside .git"],
@@ -2131,6 +2139,14 @@ describe("unsafeVendor", () => {
     ["a name NTFS reads as git", ".git.", "is inside .git"],
     ["a folder in the repo", "vendor/extra", null],
     ["a name that only starts like the patchbook", ".patchbookx", null],
+    ["the patchbook without its dot", "patchbook", null],
+    ["a name that ends like the patchbook", "my.patchbook", null],
+    ["a name with a suffix after the patchbook", ".patchbook-notes", null],
+    ["a name with a dot then more after the patchbook", ".patchbook.x", null],
+    ["a fifth NTFS short name, which Windows makes from a hash", "patchb~5", null],
+    ["a short name with more after it", "patchb~1x", null],
+    ["a name HFS reads as more than the patchbook", ".patch\u200cbookx", null],
+    ["a patchbook further down", "vendor/.patchbook.", null],
     ["a name that only starts like git", "lib/.gitx", null],
   ] as const)("a vendored copy at %s", (_what, vendor, why) => {
     expect(unsafeVendor(root, resolve(root, vendor))).toBe(why);
@@ -2193,7 +2209,10 @@ describe("an output git reads as .git", () => {
 });
 
 describe("refuseFoldedUpstream", () => {
-  test.each([".PATCHBOOK/config.toml", ".Patchbook/x", ".patchbook./z.txt", ".patchbook /w.txt", ".PATCHBOOK. . /y", ".patchbook:x/y", ".patchbook\\x"])(
+  test.each([
+    ".PATCHBOOK/config.toml", ".Patchbook/x", ".patchbook./z.txt", ".patchbook /w.txt", ".PATCHBOOK. . /y", ".patchbook:x/y", ".patchbook\\x",
+    ".patch\u200cbook/x", "\u202a.patchbook/x", ".patchbook\uffff/x", "PATCHB~1/x", "patchb~2./x", "patchb~3:s/x", "Patchb~4\\x",
+  ])(
     "refuses an upstream that holds %p",
     (path) => {
       expect(() => refuseFoldedUpstream(["app.txt", path])).toThrow(`upstream has ${path}, which is .patchbook on macOS and Windows.`);
@@ -2204,7 +2223,7 @@ describe("refuseFoldedUpstream", () => {
     expect(() => refuseFoldedUpstream(["app.txt", ".PATCHBOOK/x"], "sub")).toThrow("upstream has sub/.PATCHBOOK/x, which this fork builds at .PATCHBOOK/x, and that is .patchbook on macOS and Windows.");
   });
 
-  test.each([".patchbook/config.toml", ".patchbookx/a", ".patchbook.x/a", "x/.PATCHBOOK/a"])("takes an upstream that holds %p", (path) => {
+  test.each([".patchbook/config.toml", ".patchbookx/a", ".patchbook.x/a", "x/.PATCHBOOK/a", "patchbook/a", ".patchbook-notes/a", "patchb~5/a", "patchb~/a", "x/PATCHB~1/a", ".patch\u200cbook\ufffd/a"])("takes an upstream that holds %p", (path) => {
     expect(() => refuseFoldedUpstream(["app.txt", path])).not.toThrow();
   });
 });
@@ -2217,13 +2236,15 @@ describe("reservedOutput", () => {
     [".patchbook./x.md", ".patchbook"],
     [".patchbook /x.md", ".patchbook"],
     [".patchbook:x/y.md", ".patchbook"],
+    [".patch\u200cbook/x.md", ".patchbook"],
+    ["PATCHB~1/x.md", ".patchbook"],
     ["a/.git./x.md", ".git"],
     ["a/.GIT/x.md", ".git"],
   ])("refuses a change that writes %p, which is in %p", async (path, place) => {
     expect((await fork()).reservedOutput(path)).toEqual({ place, refuse: true });
   });
 
-  test.each(["app.txt", ".patchbookx/x.md", "a/.PATCHBOOK/x.md", "a/.gitx/x.md"])("lets a change write %p", async (path) => {
+  test.each(["app.txt", ".patchbookx/x.md", "a/.PATCHBOOK/x.md", "a/.gitx/x.md", "patchbook/x.md", "my.patchbook/x.md", "patchb~5/x.md"])("lets a change write %p", async (path) => {
     expect((await fork()).reservedOutput(path)).toBeNull();
   });
 });

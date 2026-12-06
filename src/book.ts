@@ -63,16 +63,30 @@ const joinPath = (...parts: string[]) => parts.filter(Boolean).join("/");
 const shown = (folder: string) => folder || "the repo root";
 /** Code points HFS+ ignores in a name, so `.g\u200cit` is `.git` on a Mac (`next_hfs_char` in git's utf8.c). */
 const HFS_IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
-/** git's `is_hfs_dotgit`, which stops reading at U+FFFE or U+FFFF. */
-const hfsDotGit = (segment: string) => /^\.git(?:$|[\ufffe\uffff])/i.test(segment.replace(HFS_IGNORED, ""));
-/** What Windows ignores after a name: trailing dots and spaces, then an alternate stream. */
-const NTFS_TAIL = "[. ]*(?::|$)";
-/** git's `is_ntfs_dotgit`, applied after each backslash as fsck does. */
-const NTFS_DOT_GIT = new RegExp(`^(?:\\.git|git~1)${NTFS_TAIL}`, "i");
-const ntfsDotGit = (segment: string) => segment.split("\\").some((part) => NTFS_DOT_GIT.test(part));
-const NTFS_DOT_PATCHBOOK = new RegExp(`^\\.patchbook${NTFS_TAIL}`, "iu");
+/** git's `is_hfs_dot_generic`, which stops reading at U+FFFE or U+FFFF: whether a Mac reads one name as `.${name}`. */
+const hfsReads = (name: string) => {
+  const dotName = new RegExp(`^\\.${name}(?:$|[\\ufffe\\uffff])`, "iu");
+  return (segment: string) => dotName.test(segment.replace(HFS_IGNORED, ""));
+};
+/** git's `is_ntfs_dot_generic`: whether Windows reads one name as `.${name}` or as one of its 8.3 short names, which `short` matches. Windows ignores trailing dots
+ * and spaces, then an alternate stream. */
+const ntfsReads = (name: string, short: string) => {
+  const dotName = new RegExp(`^(?:\\.${name}|${short})[. ]*(?::|$)`, "iu");
+  return (part: string) => dotName.test(part);
+};
+const hfsDotGit = hfsReads("git");
+const ntfsDotGit = ntfsReads("git", "git~1");
+/** Whether one name, not a path, is a name git reads as `.git`. fsck applies the NTFS rule after each backslash. */
+export const segmentNamesGit = (segment: string): boolean => hfsDotGit(segment) || segment.split("\\").some(ntfsDotGit);
+const hfsDotPatchbook = hfsReads("patchbook");
+/** Windows shortens a long name to its first six letters and `~1` to `~4`, as git's `gitmod~1` for `.gitmodules`. From `~5` on it uses a hash git takes from
+ * observed names, and none was observed for `.patchbook`. */
+const ntfsDotPatchbook = ntfsReads("patchbook", "patchb~[1-4]");
 /** Whether `path` is `.patchbook` or under it, in a spelling Windows or a Mac reads as the same folder. */
-const inPatchbook = (path: string) => NTFS_DOT_PATCHBOOK.test(path.split("/")[0]!.split("\\")[0]!);
+const inPatchbook = (path: string) => {
+  const top = path.split("/")[0]!;
+  return hfsDotPatchbook(top) || ntfsDotPatchbook(top.split("\\")[0]!);
+};
 /** `paths` are where a fork builds upstream's files, which sit under `from` in upstream. */
 export function refuseFoldedUpstream(paths: Iterable<string>, from = ""): void {
   const folded = Array.from(paths).find((p) => inPatchbook(p) && !under(p, PB));
@@ -82,7 +96,7 @@ export function refuseFoldedUpstream(paths: Iterable<string>, from = ""): void {
   }
 }
 /** Whether a part of path is a name git reads as `.git`. git's fsck warns `hasDotgit` on each one on every platform, and git refuses to stage most of them. */
-const namesGit = (path: string) => path.split("/").some((segment) => hfsDotGit(segment) || ntfsDotGit(segment));
+const namesGit = (path: string) => path.split("/").some(segmentNamesGit);
 
 const leftOut = new Map<string, Set<string>>();
 
@@ -221,15 +235,12 @@ function checkOutputIsSafeToWipe(root: string, to: string, vendors: readonly str
   return rel;
 }
 
-/** Whether one name, not a path, is a name git reads as `.git`. */
-export const segmentNamesGit = (segment: string): boolean => hfsDotGit(segment) || ntfsDotGit(segment);
-
 /** Why a sync must never replace `vendor` (an absolute path), or null. Links above it are resolved, but not the last name: a sync moves or deletes a link there, never what it points to. */
 export function unsafeVendor(root: string, vendor: string): string | null {
   const rel = relative(resolve(root), join(resolve(dirname(vendor)), basename(vendor)));
   if (rel === ".") return "is the repo root";
   if (under(rel, "..")) return "is outside the repo";
-  if (under(rel.toLowerCase(), PB)) return `is inside ${PB}`;
+  if (inPatchbook(rel)) return `is inside ${PB}`;
   if (rel.split("/").some(segmentNamesGit)) return `is inside ${GIT}`;
   // resolve() keeps a link that leads nowhere as a plain name, so the copy would look like it stays in the repo.
   const repo = repoAsSpelled(resolve(root), dirname(vendor));
