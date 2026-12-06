@@ -1,6 +1,6 @@
 # Changelog
 
-The hand-written part of each release's notes. GitHub's generated notes list the pull requests. This file says what a user needs to know. Paste a release's section at the top of its GitHub release notes.
+The hand-written part of each release's notes. GitHub's generated notes list the pull requests. This file says what a user needs to know. The release workflow puts a release's section at the top of its GitHub release notes, and refuses to release a tag `vX.Y.Z` until this file has a `## X.Y.Z` section. A pre-release such as `vX.Y.Z-dev.N` needs no section.
 
 ## 0.0.4
 
