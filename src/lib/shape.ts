@@ -101,13 +101,104 @@ export function versioned<V extends number, F extends Fields>(version: V, fields
   };
 }
 
+class NotJson {
+  constructor(readonly at: number | null, readonly problem: string) {}
+}
+
+const LITERAL = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)$/;
+const CUT_LITERAL = /^(?:t(?:r(?:ue?)?)?|f(?:a(?:l(?:se?)?)?)?|n(?:u(?:ll?)?)?|-?[\d.eE+-]*)$/;
+const ESCAPE = /["\\/bfnrt]|u[0-9a-fA-F]{4}/y;
+
+/** Says, in patchbook's words, where text that JSON.parse refused stops being JSON, so the message doesn't hang on a runtime's parser wording. */
+function notJson(text: string): string {
+  let i = 0;
+  let open: { at: number; what: string } | null = null;
+  const opens = (what: string) => (open ??= { at: i, what });
+  const end = () =>
+    new NotJson(null, open ? `the ${open.what} that opens at ${where(text, open.at)} never closes, so it may be cut short` : "it's empty");
+  const space = () => {
+    while (/[ \t\n\r]/.test(text[i] ?? "")) i++;
+  };
+  const next = (want: string) => {
+    space();
+    if (i >= text.length) throw end();
+    if (text[i] !== want) return false;
+    i++;
+    return true;
+  };
+  const not = (want: string) => new NotJson(i, `expected ${want}, not ${quote(String.fromCodePoint(text.codePointAt(i)!))}`);
+  const string = () => {
+    opens("string");
+    i++;
+    for (;;) {
+      if (i >= text.length) throw end();
+      const c = text[i]!;
+      if (c === '"') return i++;
+      if (c < " ") throw new NotJson(i, `${quote(c)} can't be in a string without an escape`);
+      if (c === "\\") {
+        ESCAPE.lastIndex = i + 1;
+        if (/^(?:u[0-9a-fA-F]{0,3})?$/.test(text.slice(i + 1))) throw end();
+        if (!ESCAPE.test(text)) throw new NotJson(i, `a backslash can't come before ${quote(text[i + 1])}`);
+        i = ESCAPE.lastIndex;
+      } else i++;
+    }
+  };
+  const value = (): void => {
+    space();
+    if (i >= text.length) throw end();
+    const c = text[i]!;
+    if (c === '"') return void string();
+    if (c === "{" || c === "[") {
+      const close = c === "{" ? "}" : "]";
+      opens(c === "{" ? "object" : "list");
+      i++;
+      if (next(close)) return;
+      for (;;) {
+        if (close === "}") {
+          space();
+          if (i >= text.length) throw end();
+          if (text[i] !== '"') throw not("a key in double quotes");
+          string();
+          if (!next(":")) throw not("`:` after the key");
+        }
+        value();
+        if (next(",")) continue;
+        if (next(close)) return;
+        throw not(`\`,\` or \`${close}\``);
+      }
+    }
+    const word = /[^ \t\n\r{}[\],:"]*/y;
+    word.lastIndex = i;
+    const found = word.exec(text)![0];
+    if (!found) throw not("a value");
+    if (LITERAL.test(found)) return void (i += found.length);
+    if (i + found.length === text.length && CUT_LITERAL.test(found)) throw end();
+    throw new NotJson(i, `${quote(Array.from(found).slice(0, 40).join(""))} is not a JSON value`);
+  };
+  try {
+    value();
+    space();
+    if (i < text.length) throw not("the end of the text");
+    return "";
+  } catch (e) {
+    if (!(e instanceof NotJson)) throw e;
+    return `: ${e.at === null ? "" : `${where(text, e.at)}: `}${e.problem}`;
+  }
+}
+
+/** Line and column from 1, the column counted in characters, not UTF-16 units. */
+function where(text: string, at: number): string {
+  const before = text.slice(0, at).split("\n");
+  return `line ${before.length}, column ${Array.from(before.at(-1)!).length + 1}`;
+}
+
 export function readJson<T>(text: string, shape: Shape<T>, what: string, fix?: string): T {
   const refuse = (message: string) => new Fail(fix ? `${message} ${fix}` : message);
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (e) {
-    if (e instanceof SyntaxError) throw refuse(`${what} isn't JSON: ${e.message}.`);
+    if (e instanceof SyntaxError) throw refuse(`${what} isn't JSON${notJson(text)}.`);
     throw e;
   }
   try {
