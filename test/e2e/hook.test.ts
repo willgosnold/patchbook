@@ -56,6 +56,33 @@ permissionTest("a command warns and runs while the pre-commit hook cannot be ins
   }
 });
 
+permissionTest("init warns and completes when it cannot edit a read-only husky hook", () => {
+  const t = new Case();
+  try {
+    const up = new Repo(join(t.tmp, "upstream"));
+    up.write("app.txt", "one\n");
+    up.commit("start");
+    sh(["git", "clone", "-q", up.path, "mine"], { cwd: t.tmp });
+    const repo = new Repo(join(t.tmp, "mine"));
+    repo.write(".husky/pre-commit", "npm test\n", 0o444);
+    repo.commit("husky");
+    installManager(repo, ".husky");
+    const cantEdit = "patchbook: couldn't put patchbook in .husky/pre-commit (couldn't open .husky/pre-commit: Permission denied). "
+      + "To record on commit, put these lines at the top:\n\n";
+    const init = t.pb(["init", "--upstream", up.path], { cwd: repo.path });
+    expect(init.stderr).toContain(cantEdit);
+    expect(init.stderr).toContain("patchbook hook run");
+    expect(init.stdout).toContain("pinned upstream at");
+    expect(repo.read(".husky/pre-commit")).toBe("npm test\n");
+    expect(existsSync(join(repo.path, ".patchbook/config.toml"))).toBe(true);
+    const install = t.pb(["hook", "install"], { cwd: repo.path, code: 1 });
+    expect(install.stderr).toStartWith(cantEdit);
+    expect(install.stderr).not.toContain("    at ");
+  } finally {
+    t.cleanup();
+  }
+});
+
 test("commit through Vite+ records when it is installed after clone", () => {
   const t = new Case();
   try {

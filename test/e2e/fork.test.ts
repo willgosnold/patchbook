@@ -1763,6 +1763,20 @@ describe("ForkTest", () => {
       expect(stderr).toBe('patchbook: .patchbook/strings.json: "tools" must be a string or a list of strings, not true.\n');
       expect(tree(t.repo.path)).toEqual(before);
     });
+
+    vendorTest("a missing placeholder file is refused naming the file", (t) => {
+      useJson(t, '{"greet": "Say hello in T3.", "tools": "a"}');
+      t.pb(["build"], { cwd: t.repo.path });
+      rmSync(join(t.repo.path, ".patchbook/strings.json"));
+      const before = tree(t.repo.path);
+      for (const command of ["build", "status"]) {
+        const { stderr } = t.pb([command], { cwd: t.repo.path, code: 1 });
+        expect(stderr).toBe(
+          'patchbook: .patchbook/strings.json, the file of [placeholders.str], is missing. Put it back, such as with `git submodule update --init` for a submodule, or change file of [placeholders.str] in .patchbook/config.toml.\n',
+        );
+      }
+      expect(tree(t.repo.path)).toEqual(before);
+    });
   });
 
   vendorTest("status --json prints the nearest similarity as a number", (t) => {
