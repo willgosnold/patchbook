@@ -5,7 +5,7 @@ import type { Problem } from "./api.ts";
 import {
   assemble, type Assembly, buildLockPath, type BuildLock, builtAs, type Changes, changesOf, cmdBuild, describe, handEdits, inRepo, builtPaths, readBuildLock, refuseFolderToFile, writeOutput,
 } from "./assemble.ts";
-import { ATTRIBUTES_FILE, Book, buildInputs, keepAttributes, NoBook, PB, parseLock, placeholderOutputs, under } from "./book.ts";
+import { ATTRIBUTES_FILE, Book, buildInputs, decodeLock, keepAttributes, NoBook, PB, parseLock, placeholderOutputs, under } from "./book.ts";
 import { type Change, readChanges, SERIES_CONFLICT } from "./changes.ts";
 import { record } from "./record.ts";
 import { Fail } from "./lib/fail.ts";
@@ -185,7 +185,13 @@ function findHook(root: string): Hook {
   return dispatcher && file ? { kind: "config", manager: dispatcher, path: file, gitRunsIt: true } : { kind: "foreign", path: hookFile, gitRunsIt: true };
 }
 
-const runsPatchbook = (hook: Hook) => exists(hook.path) && CALLS_PATCHBOOK.test(readTextReplace(hook.path));
+/** A manager's config calls patchbook only when the entry `hook install` would print is already there, so a config that only mentions the call doesn't count. */
+function runsPatchbook(hook: Hook): boolean {
+  if (!exists(hook.path)) return false;
+  const text = readTextReplace(hook.path);
+  if (hook.kind !== "config") return CALLS_PATCHBOOK.test(text);
+  return hook.manager.formats[extname(hook.path).slice(1)]!(text, PRE_COMMIT_ENTRY, hook.path) === PRESENT;
+}
 
 /** What `putFirst` puts into a manager's script, and how it tells and says so. */
 type Wire = { lines: string; previous: string | null; calls: RegExp; intent: (m: ScriptManager, where: string) => string; put: (m: ScriptManager, where: string) => string };
@@ -521,7 +527,7 @@ async function installPreCommit(book: Book, hook: Hook, undo?: Undo): Promise<bo
       break;
     }
     case "foreign":
-      warn(ADD_TO_FOREIGN(shown(book.root, hook.path)));
+      if (!runsPatchbook(hook)) warn(ADD_TO_FOREIGN(shown(book.root, hook.path)));
       break;
   }
   const { hookFile } = hookPaths(book.root);
@@ -696,7 +702,7 @@ function stagedPins(book: Book): Map<string, string> | null {
   const linked = git(["ls-files", "-s", "--", rel], { cwd: book.root }).startsWith("120000 ");
   let pins;
   try {
-    pins = linked ? book.lock() : parseLock(decode(staged.stdout));
+    pins = linked ? book.lock() : parseLock(decodeLock(staged.stdout));
   } catch (e) {
     if (!(e instanceof Fail)) throw e;
     throw new Fail(`the ${rel} in the index can't be read (${e.message}), so the hook can't tell which copy to stage. `
@@ -823,7 +829,7 @@ function stageVendors(book: Book): void {
       throw new Fail(`nothing would be left to commit. The staged changes were all under ${stale.map((s) => s.rel).join(", ")}, `
         + `which the pre-commit hook replaces with the pinned copy of ${stale.map((s) => s.name).join(", ")}. `
         + "Record the change in the patchbook, or skip the hook once with PATCHBOOK_HOOK=0. "
-        + "If the change is the removal of the copy, delete the upstream's vendor line to stop vendoring it.");
+        + `If the change is the removal of the copy, delete the upstream's vendor line in ${PB}/config.toml and stage that file too, so the commit stops vendoring it.`);
     }
   } catch (e) {
     if (was) git(["read-tree", was], { cwd: book.root });
