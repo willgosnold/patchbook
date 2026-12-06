@@ -2237,6 +2237,16 @@ exec '${Bun.which("git")}' "$@"
     expect(t.pb(["upstream", "plugin", "--diff"], { cwd: t.repo.path }).stdout).toContain("-For Cursor users.");
   });
 
+  vendorTest("upstream since reads a tag in the upstream", (t) => {
+    sh(["git", "tag", "v1"], { cwd: t.up.path });
+    t.up.write("plugin/README.md", "For everyone.\n");
+    t.up.commit("readme");
+    t.pb(["sync"], { cwd: t.repo.path });
+    const diff = t.pb(["upstream", "plugin", "--since", "v1"], { cwd: t.repo.path }).stdout;
+    expect(diff).toContain("-For Cursor users.");
+    expect(diff).toContain("+For everyone.");
+  });
+
   vendorTest("upstream since does not keep the commit it is given", (t) => {
     const store = storeOf(t);
     const first = pinOf(t);
