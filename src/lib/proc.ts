@@ -62,7 +62,7 @@ function decodeOnce(raw: string): { text: string; from: number[] } {
 /**
  * The span of `text` to hide for the url whose `scheme://` ends at `start`, or null when patchbook keeps it.
  * User info runs to the last `@` before the first `/`, so a password may hold spaces, `#` or `?`. Past user info,
- * the host must be a host and the port a number, and an ssh path holds no `:` before an `@`. Anything else may be
+ * the host must be a host (a web one not empty, since curl reads `http:///u:p@h` as user info) and the port a number, and an ssh path holds no `:` before an `@`. Anything else may be
  * a password git reads as a host, port or path, so it is hidden too.
  */
 function schemeSecret(scheme: string, text: string, start: number): Span | null {
@@ -70,8 +70,8 @@ function schemeSecret(scheme: string, text: string, start: number): Span | null 
   const web = WEB_SCHEMES.test(scheme);
   const firstSlash = text.indexOf("/", start);
   const rawSlash = firstSlash < 0 ? text.length : firstSlash;
-  const blank = text.slice(rawSlash).search(/\s/);
-  const raw = text.slice(start, blank < 0 ? text.length : rawSlash + blank);
+  const urlEnd = text.slice(rawSlash).search(/\s|[a-z][a-z0-9+.-]*:\/\//i);
+  const raw = text.slice(start, urlEnd < 0 ? text.length : rawSlash + urlEnd);
   const { text: url, from } = web ? { text: raw, from: Array.from(raw, (_, i) => i) } : decodeOnce(raw);
   const at = (i: number): number => start + (from[i] ?? raw.length);
   const slash = url.indexOf("/") < 0 ? url.length : url.indexOf("/");
@@ -94,7 +94,7 @@ function schemeSecret(scheme: string, text: string, start: number): Span | null 
   const hostBlank = url.slice(hostStart, hostEnd).search(/\s/);
   if (hostBlank >= 0) hostEnd = hostStart + hostBlank;
   const hostPort = url.slice(hostStart, hostEnd);
-  if (HOST_PORT.test(hostPort) && (web || !/:[^@]*@/.test(url.slice(slash)))) return null;
+  if (HOST_PORT.test(hostPort) && (web ? hostPort !== "" : !/:[^@]*@/.test(url.slice(slash)))) return null;
   const lastAt = url.lastIndexOf("@");
   if (lastAt >= slash) return [at(0), at(lastAt + 1)];
   const colon = hostPort.indexOf(":", hostPort.startsWith("[") ? hostPort.indexOf("]") + 1 : 0);
@@ -106,6 +106,7 @@ function redactOnce(text: string): string {
   let out = "";
   let shown = 0;
   for (const m of text.matchAll(AUTHORITY)) {
+    if (m.index < shown) continue;
     const cut = schemeSecret(m[1]!, text, m.index + m[0].length);
     if (cut === null) continue;
     out += text.slice(shown, cut[0]);
@@ -123,7 +124,7 @@ export function redact(text: string): string {
 /**
  * The url with its password hidden, or null when patchbook keeps the url as given. A `scheme://` url, or one
  * behind a remote helper's `<transport>::`, hides what `redact` does. A local path keeps everything. Any other
- * url is one patchbook can't split into user and host the way git would, scp style included, so an `@` after
+ * url, or helper address, is one patchbook can't split into user and host the way git would, scp style included, so an `@` after
  * its first `:` may close a password: everything between the two is hidden.
  */
 function hidePassword(url: string): string | null {
@@ -132,10 +133,11 @@ function hidePassword(url: string): string | null {
     const shown = redact(url);
     return shown === url ? null : shown;
   }
-  const colon = url.indexOf(":");
-  if (helper === 0 && (colon < 0 || url.slice(0, colon).includes("/"))) return null;
-  const lastAt = url.lastIndexOf("@");
-  return lastAt > colon ? `${url.slice(0, colon + 1)}…${url.slice(lastAt)}` : null;
+  const address = url.slice(helper);
+  const colon = address.indexOf(":");
+  if (helper === 0 && (colon < 0 || address.slice(0, colon).includes("/"))) return null;
+  const lastAt = address.lastIndexOf("@");
+  return colon >= 0 && lastAt > colon ? `${url.slice(0, helper + colon + 1)}…${url.slice(helper + lastAt)}` : null;
 }
 
 /** An argument as a message may show it: with any password in it hidden. */

@@ -392,6 +392,7 @@ describe("refuseCredentials and redact", () => {
     ["http://h?u=SEKRIT@b", "http://h", "SEKRIT"],
     ["http://h:1#SEKRIT@b", "http://h:1", "SEKRIT"],
     ["https://user:SEK?RIT@h/p", "https://h/p", "RIT"],
+    ["http:///u:SEKRIT@h/p", "http://h/p", "SEKRIT"],
     ["ssh://git@h/p", null, null],
     ["ssh://g%69t@h/p", null, null],
     ["ssh://u%3ASEKRIT/p", "ssh://u/p", "SEKRIT"],
@@ -428,6 +429,18 @@ describe("refuseCredentials and redact", () => {
   }
 });
 
+test("redact keeps up on long text with no spaces", () => {
+  const started = performance.now();
+  expect(redact("ssh://u:p@h:".repeat(16000) + "/x")).not.toContain(":p@");
+  expect(redact("ssh://a@".repeat(16000) + "h:SEKRIT/x")).not.toContain("SEKRIT");
+  expect(performance.now() - started).toBeLessThan(2000);
+});
+
+test("redact leaves git's error for a url with no password as it is", () => {
+  const text = "git clone --quiet --end-of-options ssh://git@h:2222/team/up /tmp/x failed:\nfatal: unable to access 'https://h:8443/team/up/': Could not resolve host: h";
+  expect(redact(text)).toBe(text);
+});
+
 describe("refuseCredentials on a url git does not read as a url", () => {
   // [url, the password it must not print]
   const malformed: readonly (readonly [string, string])[] = [
@@ -439,6 +452,7 @@ describe("refuseCredentials on a url git does not read as a url", () => {
     ["https:://u:SEKRIT@h/x", "SEKRIT"],
     ["-https://u:SEKRIT@h/x", "SEKRIT"],
     ["git@h:a:SEKRIT@b", "SEKRIT"],
+    ["gcrypt::u:SEKRIT@h:x", "SEKRIT"],
   ];
   for (const [url, secret] of malformed) {
     test(`refuses ${url} without printing its password`, () => {
@@ -452,7 +466,7 @@ describe("refuseCredentials on a url git does not read as a url", () => {
     });
   }
 
-  for (const url of ["git@github.com:owner/repo.git", "h:owner/repo", "/tmp/a:b@c", "./a@b", "file:///tmp/u:SEKRIT@h/p", "codecommit::us-east-1://profile@repo", "gcrypt::rsync://h/p"]) {
+  for (const url of ["git@github.com:owner/repo.git", "h:owner/repo", "/tmp/a:b@c", "./a@b", "file:///tmp/u:SEKRIT@h/p", "codecommit::us-east-1://profile@repo", "gcrypt::rsync://h/p", "gcrypt::git@github.com:o/r.git", "ext::ssh git@h %S"]) {
     test(`keeps ${url}`, () => expect(() => refuseCredentials(url)).not.toThrow());
   }
 });
