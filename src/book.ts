@@ -677,6 +677,11 @@ export class Book {
     return kept;
   }
 
+  /** The refusal `buildable` gives a fork upstream with a folder that reads as `.patchbook`, for `u` at `commit`, read from its paths alone. */
+  refuseFoldedAt(u: Upstream, commit: string): void {
+    if (this.layout.kind === "fork") refuseFoldedUpstream(u.paths(commit));
+  }
+
   isReserved(path: string): boolean {
     return this.isPatchbook(path) || this.heldBy(path) !== null;
   }

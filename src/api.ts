@@ -62,6 +62,8 @@ export type UpstreamCheck = {
   moved: boolean;
   /** `added`, `changed` or `deleted`, then the path, for each file the move changed. Empty unless `moved`. */
   files: string[];
+  /** Only when patchbook refused this upstream or couldn't read its files: the message it printed on stderr. `moved` then says only whether the head's tree differs from the pin's, and `files` is empty. */
+  refused?: string;
 };
 
 /** What `patchbook sync` writes to `.patchbook/last-sync.json`: for each upstream in the config that a sync has moved, the report of the latest sync that moved it. Entries can come from different runs. After a sync killed before it moves the pin, an entry names a move `upstream.lock` does not hold, until the next `sync` puts the report back. */
