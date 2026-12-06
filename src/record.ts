@@ -210,7 +210,8 @@ export type Snapshot = {
 };
 
 /** A new output that builds as a copy of a staged file is recorded as that copy. A new output that a deleted output's upstream file
- * builds, as is or with a content edit that keeps at least half its lines, is recorded as a move of that file plus the edit. */
+ * builds, as is or with a content edit that keeps at least half its lines, is recorded as a move of that file plus the edit. So is a new
+ * output that a deleted copy with its own file edit builds, so the renamed copy keeps following upstream. */
 export function classify(s: Snapshot, paths: readonly string[]): Edited[] {
   return follow(s, each(s, paths));
 }
@@ -293,8 +294,10 @@ function classifyOne(s: Snapshot, path: string): Edited {
 const skipPlaceholders = (path: string, change: Change): Edited =>
   ({ kind: "skip", path, reason: `its copy in ${change.name} uses placeholders; edit that copy directly` });
 
+type Gone = Edited<"delete-upstream" | "unreplace">;
+
 type Lead = {
-  add: Edited<"add">; kind: Follow["kind"]; from: string; rel: string; takes: Edited<"delete-upstream"> | null;
+  add: Edited<"add">; kind: Follow["kind"]; from: string; rel: string; takes: Gone | null;
   rest: Edited | null; rank: readonly [sure: number, tail: number];
 };
 
@@ -324,12 +327,13 @@ function follow(s: Snapshot, edits: readonly Edited[]): Edited[] {
 }
 
 function leads(s: Snapshot, edits: readonly Edited[]): Lead[] {
-  const editedRels = touched(s, edits);
+  const editedUnits = touched(s, edits);
   const buildsAsUpstream = (rel: string) => !s.owners.has(rel) && !s.blocks.has(rel);
   const adds = edits.filter((e): e is Edited<"add"> => e.kind === "add");
-  const gone = edits.filter((e): e is Edited<"delete-upstream"> => {
-    const src = e.kind === "delete-upstream" ? s.sources.get(e.path) : undefined;
-    return src?.kind === "up" && editedRels.get(src.path) === 1;
+  const editedCopy = (src: Source) => src.kind === "ours" && s.changes.get(src.change)!.edits.some((e) => e.kind === "file" && e.path === src.path);
+  const gone = edits.filter((e): e is Gone => {
+    const src = e.kind === "delete-upstream" || (e.kind === "unreplace" && e.drops === "file") ? s.sources.get(e.path) : undefined;
+    return src !== undefined && (src.kind === "up" || editedCopy(src)) && editedUnits.get(unitKey(src)) === 1;
   });
   const sharers = sharingTwoWordLines(s, gone);
   const moves = adds.flatMap((add) => {
@@ -337,7 +341,7 @@ function leads(s: Snapshot, edits: readonly Edited[]): Lead[] {
     return gone.flatMap((d): Lead[] => {
       const src = s.sources.get(d.path)!;
       const lead = { add, kind: "move", from: d.staged, rel: src.path, takes: d } as const;
-      const sized = !buildsAsUpstream(src.path) || s.upstream.get(src.path)!.data.length === add.now.data.length;
+      const sized = src.kind === "ours" || !buildsAsUpstream(src.path) || s.upstream.get(src.path)!.data.length === add.now.data.length;
       if (sized && sameFile(add.now, s.build(src, add.path), add.now.chosen)) return [{ ...lead, rest: null, rank: [EXACT_MOVE, sharedTail(d.staged, add.staged)] }];
       const share = near.has(d) ? kept(s.out.get(d.path)!.data, add.now.data) : 0;
       if (share < 0.5) return [];
@@ -346,7 +350,7 @@ function leads(s: Snapshot, edits: readonly Edited[]): Lead[] {
     });
   });
   const copies = adds.flatMap((add) => Array.from(s.staged).flatMap(([from, src]): Lead[] => {
-    if (src.kind !== "up" || editedRels.has(src.path)) return [];
+    if (src.kind !== "up" || editedUnits.has(unitKey(src))) return [];
     if (buildsAsUpstream(src.path) && s.upstream.get(src.path)!.data.length !== add.now.data.length) return [];
     if (rest(s, add, src, "copy") !== null) return [];
     return [{ add, kind: "copy", from, rel: src.path, takes: null, rest: null, rank: [EXACT_COPY, sharedTail(from, add.staged)] }];
@@ -355,12 +359,12 @@ function leads(s: Snapshot, edits: readonly Edited[]): Lead[] {
 }
 
 function touched(s: Snapshot, edits: readonly Edited[]): Map<string, number> {
-  const rels = new Map<string, number>();
+  const units = new Map<string, number>();
   for (const e of edits) {
     const src = s.sources.get(e.path);
-    if (src?.kind === "up") rels.set(src.path, (rels.get(src.path) ?? 0) + 1);
+    if (src) units.set(unitKey(src), (units.get(unitKey(src)) ?? 0) + 1);
   }
-  return rels;
+  return units;
 }
 
 /** The content edit a new output needs on top of what `src` builds there: null when it builds as is, "unclean" when the
@@ -394,7 +398,7 @@ function wordLines(data: Uint8Array): Map<string, number> {
   return counts;
 }
 
-function sharingTwoWordLines(s: Snapshot, gone: readonly Edited<"delete-upstream">[]): (add: Edited<"add">) => Set<Edited> {
+function sharingTwoWordLines(s: Snapshot, gone: readonly Gone[]): (add: Edited<"add">) => Set<Edited> {
   const holding = new Map<string, [Edited, number][]>();
   for (const d of gone) {
     for (const [l, n] of wordLines(s.out.get(d.path)!.data)) {
