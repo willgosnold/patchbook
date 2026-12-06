@@ -302,8 +302,8 @@ export class Upstream {
   }
 }
 
-/** How long a fetch waits on other fetches into the same repo, and the age past which their shallow.lock is taken as left by a git that crashed. */
-const SHALLOW_WAIT_MS = 10 * 60_000;
+/** The age past which a shallow.lock is taken as left by a git that crashed. A fetch waits no longer than that for one lock. */
+const SHALLOW_STALE_MS = 10 * 60_000;
 
 const statOf = (path: string): Stats | null => {
   try {
@@ -315,11 +315,14 @@ const statOf = (path: string): Stats | null => {
 
 /**
  * A shallow fetch writes the repo's shallow file under shallow.lock, so a second fetch into the same repo fails on the lock,
- * or because the file changed under it. Either sign retries until the other fetch is done, without matching git's translated messages.
+ * or because the file changed under it. Either sign fetches again once the other fetch is done, without matching git's translated messages.
+ * The wait polls the lock, not the remote, since git connects to the remote before it takes the lock.
  */
 function fetchSharingShallow(shallowFile: string, fetch: () => void): void {
   const lock = `${shallowFile}.lock`;
-  const deadline = Date.now() + SHALLOW_WAIT_MS;
+  const minutes = SHALLOW_STALE_MS / 60_000;
+  // Past the stale age, so a lock that a crash leaves while this fetch waits is refused as stale.
+  const deadline = Date.now() + 2 * SHALLOW_STALE_MS;
   let said = false;
   for (;;) {
     const before = statOf(shallowFile);
@@ -327,23 +330,24 @@ function fetchSharingShallow(shallowFile: string, fetch: () => void): void {
       return fetch();
     } catch (e) {
       if (!(e instanceof Fail)) throw e;
-      const held = statOf(lock);
+      let held = statOf(lock);
       const after = statOf(shallowFile);
-      const changed = before?.mtimeMs !== after?.mtimeMs || before?.ino !== after?.ino || before?.size !== after?.size;
-      if (!held && !changed) throw e;
-      const minutes = SHALLOW_WAIT_MS / 60_000;
-      if (held && Date.now() - held.mtimeMs > SHALLOW_WAIT_MS) {
-        throw new Fail(
-          `${e.message}\n${lock} has been held for over ${minutes} minutes, so a git process that crashed probably left it. `
-            + "If no git or patchbook is still running on that repo, delete it and run the command again.",
-        );
+      if (!held && before?.mtimeMs === after?.mtimeMs && before?.ino === after?.ino && before?.size === after?.size) throw e;
+      for (; held; held = statOf(lock)) {
+        if (Date.now() - held.mtimeMs > SHALLOW_STALE_MS) {
+          throw new Fail(
+            `${e.message}\n${lock} has been held for over ${minutes} minutes, so a git process that crashed probably left it. `
+              + "If no git or patchbook is still running on that repo, delete it and run the command again.",
+          );
+        }
+        if (!said) {
+          warn(`patchbook: another fetch holds ${lock}. Waiting for it to finish.\n`);
+          said = true;
+        }
+        Bun.sleepSync(50 + Math.random() * 200);
       }
-      if (Date.now() > deadline) throw new Fail(`${e.message}\nOther fetches into that repo kept it busy for ${minutes} minutes. Run the command again.`);
-      if (held && !said) {
-        warn(`patchbook: another fetch holds ${lock}. Waiting for it to finish.\n`);
-        said = true;
-      }
-      Bun.sleepSync(50 + Math.random() * 200);
+      if (Date.now() > deadline) throw new Fail(`${e.message}\nOther fetches into that repo kept it busy for ${2 * minutes} minutes. Run the command again.`);
+      Bun.sleepSync(Math.random() * 100);
     }
   }
 }
