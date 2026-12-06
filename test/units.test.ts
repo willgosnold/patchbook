@@ -907,13 +907,15 @@ describe("formats", () => {
 
     const lock = (upstreams: string, version = '"version": 1, ') => `{${version}"upstreams": [${upstreams}]}`;
     const lib = `{"name": "lib", "commit": "${ID}", "tree": "${OTHER}"}`;
+    const lockFix = 'It holds {"version": 1, "upstreams": [{"name": ..., "commit": ..., "tree": ...}]}, one entry per upstream, sorted by name.';
 
     test("refuses text that isn't JSON, naming the file", () => {
-      expect(refusal(() => parseLock("<<<<<<< HEAD\n"))).toStartWith(".patchbook/upstream.lock isn't JSON: ");
+      expect(refusal(() => parseLock("<<<<<<< HEAD\n"))).toBe(`.patchbook/upstream.lock isn't JSON: line 1, column 1: "<<<<<<<" is not a JSON value. ${lockFix}`);
     });
 
     test("refuses NaN as a value", () => {
-      expect(refusal(() => parseLock(lock(`{"name": "lib", "commit": NaN, "tree": "${OTHER}"}`)))).toStartWith(".patchbook/upstream.lock isn't JSON: ");
+      expect(refusal(() => parseLock(lock(`{"name": "lib", "commit": NaN, "tree": "${OTHER}"}`))))
+        .toBe(`.patchbook/upstream.lock isn't JSON: line 1, column 56: "NaN" is not a JSON value. ${lockFix}`);
     });
 
     test("refuses a value of the wrong type, naming its path", () => {
@@ -1014,8 +1016,9 @@ describe("formats", () => {
     const fix = "It only reports past syncs: delete it, and the next patchbook sync writes a new one.";
 
     test("refuses text that isn't JSON", () => {
-      expect(refusal(() => parseLastSync("{ not json"))).toStartWith(`${what} isn't JSON: `);
-      expect(refusal(() => parseLastSync('{"version": 2, "upstreams": [{"count": NaN}]}'))).toStartWith(`${what} isn't JSON: `);
+      expect(refusal(() => parseLastSync("{ not json"))).toBe(`${what} isn't JSON: line 1, column 3: expected a key in double quotes, not "n". ${fix}`);
+      expect(refusal(() => parseLastSync('{"version": 2, "upstreams": [{"count": NaN}]}')))
+        .toBe(`${what} isn't JSON: line 1, column 40: "NaN" is not a JSON value. ${fix}`);
     });
 
     test("refuses a field of the wrong type, naming its path, and says how to fix the file", () => {
@@ -1068,8 +1071,8 @@ describe("formats", () => {
     });
 
     test("refuses text that isn't JSON, naming the file", () => {
-      expect(refusal(() => parsePlaceholders("greet: hi", "strings.json"))).toStartWith("strings.json isn't JSON: ");
-      expect(refusal(() => parsePlaceholders('{"a": NaN}', "strings.json"))).toStartWith("strings.json isn't JSON: ");
+      expect(refusal(() => parsePlaceholders("greet: hi", "strings.json"))).toBe('strings.json isn\'t JSON: line 1, column 1: "greet" is not a JSON value.');
+      expect(refusal(() => parsePlaceholders('{"a": NaN}', "strings.json"))).toBe('strings.json isn\'t JSON: line 1, column 7: "NaN" is not a JSON value.');
     });
 
     test("refuses a document that isn't an object", () => {

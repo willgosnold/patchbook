@@ -1919,9 +1919,11 @@ describe("ForkTest", () => {
   const changeNames = (t: ForkCase): string[] => readdirSync(join(t.fork.path, ".patchbook/changes"));
 
   const unusableReplies: [string, string, string][] = [
-    ["has no JSON object", "I could not decide.", "claude's reply isn't JSON: "],
-    ["is not JSON", '{"change": null, "intents": }', "claude's reply isn't JSON: "],
-    ["has a second object", '{"change": null, "intents": {"edit-app-txt": "x"}} {"y"}', "claude's reply isn't JSON: "],
+    ["has no JSON object", "I could not decide.", 'claude\'s reply isn\'t JSON: line 1, column 1: "I" is not a JSON value.\n'],
+    ["is not JSON", '{"change": null, "intents": }', 'claude\'s reply isn\'t JSON: line 1, column 29: expected a value, not "}".\n'],
+    ["has a second object", '{"change": null, "intents": {"edit-app-txt": "x"}} {"y"}', 'claude\'s reply isn\'t JSON: line 1, column 52: expected the end of the text, not "{".\n'],
+    ["is cut short", '{"change": "add-extra", "intent": "Ship an',
+      "claude's reply isn't JSON: the object that opens at line 1, column 1 never closes, so it may be cut short.\n"],
     ["has no intents", '{"change": null}', "claude's reply: intents.edit-app-txt is missing.\n"],
     ["has a change that is not a string", '{"change": 1, "intents": {"edit-app-txt": "Shout."}}', "claude's reply: change must be a string, not 1.\n"],
     ["has an intent that is null", '{"change": null, "intents": {"edit-app-txt": null}}', "claude's reply: intents.edit-app-txt must be a string, not null.\n"],
@@ -6295,7 +6297,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     t.up.commit("upstream edit");
     const before = tree(t.fork.path);
     const { stderr } = t.pb(["sync"], { cwd: t.fork.path, code: 1 });
-    expect(stderr).toContain("patchbook: .patchbook/last-sync.json isn't JSON: ");
+    expect(stderr).toContain('patchbook: .patchbook/last-sync.json isn\'t JSON: line 1, column 3: expected a key in double quotes, not "n".');
     expect(stderr).toContain("It only reports past syncs: delete it, and the next patchbook sync writes a new one.");
     expect(tree(t.fork.path)).toEqual(before);
   });
