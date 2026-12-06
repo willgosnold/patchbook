@@ -210,7 +210,7 @@ describe("ForkTest", () => {
     t.up.rm("vendor/extra/a.md");
     t.up.write("vendor/extra/b.md", "b\n");
     t.up.commit("ship b instead");
-    const notice = "patchbook: left 1 upstream files out of the build because they would land in a vendored copy: vendor/extra (1).\n";
+    const notice = "patchbook: left 1 upstream file out of the build because they would land in a vendored copy: vendor/extra (1).\n";
     expect(t.pb(["check"], { cwd: t.fork.path, code: 10 }).stderr).toBe(notice);
     expect(t.pb(["sync", "upstream"], { cwd: t.fork.path }).stderr).toBe(notice);
   });
@@ -340,7 +340,7 @@ describe("ForkTest", () => {
     t.pb(["track", "bup", bup.path, "--vendor", "lib/vendored"], { cwd: t.fork.path });
     t.pb(["track", "lib", lib.path, "--mount", "./lib"], { cwd: t.fork.path });
     const built = t.pb(["build"], { cwd: t.fork.path });
-    expect(built.stderr).toContain("left 1 upstream files out of the build because they would land in a vendored copy: lib/vendored (1).");
+    expect(built.stderr).toContain("left 1 upstream file out of the build because they would land in a vendored copy: lib/vendored (1).");
     expect(t.fork.read("lib/a.txt")).toBe("a\n");
     expect(t.fork.read("lib/vendored/b.txt")).toBe("b\n");
     expect(existsSync(join(t.fork.path, "lib/vendored/z.txt"))).toBe(false);
@@ -370,7 +370,7 @@ describe("ForkTest", () => {
     t.pb(["track", "lib", lib.path], { cwd: t.fork.path });
     t.pb(["track", "bup", bup.path, "--vendor", "lib/vendored"], { cwd: t.fork.path });
     const built = t.pb(["build"], { cwd: t.fork.path });
-    expect(built.stderr).toContain("patchbook: left 1 upstream files out of the build because they would land in a vendored copy: lib/vendored (1).");
+    expect(built.stderr).toContain("patchbook: left 1 upstream file out of the build because they would land in a vendored copy: lib/vendored (1).");
     expect(built.stderr.split("left ").length - 1).toBe(1);
     expect(t.fork.read("lib/a.txt")).toBe("a\n");
     expect(t.fork.read("lib/vendored/b.txt")).toBe("b\n");
@@ -398,7 +398,7 @@ describe("ForkTest", () => {
     writeFileSync(join(t.fork.path, ".patchbook/series"), "into-vendor\n");
     const refused = t.pb(["build"], { cwd: t.fork.path, code: 1 });
     expect(refused.stderr).toContain("add lib/vendored/n.md");
-    expect(refused.stderr).toContain("patchbook: left 1 upstream files out of the build because they would land in a vendored copy: lib/vendored (1).");
+    expect(refused.stderr).toContain("patchbook: left 1 upstream file out of the build because they would land in a vendored copy: lib/vendored (1).");
   });
 
   const intoVendor = [
@@ -860,7 +860,7 @@ describe("ForkTest", () => {
     t.up.write("vendor/extra/new.md", "new\n");
     t.up.write("app.txt", t.up.read("app.txt").replaceAll("six", "SIX"));
     t.up.commit("upstream edit");
-    const notice = "patchbook: left 1 upstream files out of the build because they would land in a vendored copy: vendor/extra (1).\n";
+    const notice = "patchbook: left 1 upstream file out of the build because they would land in a vendored copy: vendor/extra (1).\n";
     const checked = t.pb(["check"], { cwd: t.fork.path, code: 10 });
     expect(checkedUpstream(checked.stdout, "upstream").files).toEqual(["changed app.txt"]);
     expect(checked.stderr).toBe(notice);
@@ -2802,6 +2802,14 @@ describe("ForkTest", () => {
     const forced = t.pb(["build", "--force"], { cwd: t.fork.path, code: 1 });
     expect(forced.stderr).toContain("patchbook sync");
     expect(tree(t.fork.path)).toEqual(before);
+  });
+
+  forkTest("the refusal over a merged upstream shows a commit subject whole, tabs and all", (t) => {
+    t.up.write("app.txt", t.up.read("app.txt").replaceAll("seven", "SEVEN"));
+    t.up.commit("fix\tthe parser\tfor good");
+    sh(["git", "fetch", "-q", "upstream"], { cwd: t.fork.path });
+    sh(["git", "merge", "-q", "--no-edit", "upstream/main"], { cwd: t.fork.path });
+    expect(t.pb(["build"], { cwd: t.fork.path, code: 1 }).stderr).toMatch(/^  [0-9a-f]{7} fix\tthe parser\tfor good$/m);
   });
 
   forkTest("commit works again once sync has moved the pin past a merged upstream", (t) => {
@@ -5024,7 +5032,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     t.up.write("r.md", SAS.replaceAll("A\n\nS\n\nB", "B\n\nS\n\nA"));
     t.up.commit("swap A and B");
     const sync = t.pb(["sync"], { cwd: t.fork.path });
-    expect(sync.stdout).toContain("0 of ours merged cleanly, 1 conflicts");
+    expect(sync.stdout).toContain("0 of ours merged cleanly, 1 conflict");
     expect(sync.stderr).toContain("patchbook: r.md (change x): the edit is to a paragraph the file repeats, and upstream moved what lies "
       + "around it, so sync can't tell which copy the edit is for and didn't merge it. .patchbook/changes/x/ours/r.md.pb holds our text "
       + "and upstream's between conflict markers. Resolve them with the edit on the copy you mean, then run patchbook build.\n");
@@ -5052,7 +5060,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     t.fork.commit("x");
     t.up.write("r.md", upstream);
     t.up.commit("move an S");
-    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflicts");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflict");
     expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("conflict  r.md: ours has conflict markers\n");
     t.pb(["build"], { cwd: t.fork.path, code: 1 });
     expect(t.fork.read("r.md")).toBe(ours);
@@ -5432,7 +5440,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
   forkTest("sync reports a conflict in an edited copy when upstream edits the same line, and the build refuses until it is resolved", (t) => {
     editedCopy(t);
     upstreamApp(t, "six", "6");
-    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflicts, 0 gone.");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflict, 0 gone.");
     const before = outputs(t);
     expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("conflict  app2.txt: ours has conflict markers");
     t.pb(["build"], { cwd: t.fork.path, code: 1 });
@@ -5535,7 +5543,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
   forkTest("the hook commits a hand-written replace of an edited copy whose edit holds sync's conflict", (t) => {
     editedCopy(t);
     upstreamApp(t, "six", "6");
-    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflicts, 0 gone.");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflict, 0 gone.");
     handChange(t, "over", "Write the copy by hand.", ["replace app2.txt"], { "app2.txt": "by hand\n" });
     sh(["git", "add", "-A"], { cwd: t.fork.path });
     sh(["git", "commit", "-qm", "by hand"], { cwd: t.fork.path, env: withHook(t) });
@@ -5574,7 +5582,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
       t.recordFeature();
       upstreamApp(t, "two", "2");
       hostile(t);
-      expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflicts, 0 gone.");
+      expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflict, 0 gone.");
       expect(read(join(t.fork.path, ".patchbook/changes/feature/ours/app.txt.pb")))
         .toBe("one\n<<<<<<< ours\nTWO\n=======\n2\n>>>>>>> upstream\nthree\nfour\nfive\nsix\nseven\n");
     });
@@ -5584,7 +5592,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     t.recordFeature();
     upstreamApp(t, "two", "2");
     const sync = t.pb(["sync"], { cwd: t.fork.path });
-    expect(sync.stdout).toContain("0 of ours merged cleanly, 1 conflicts, 0 gone.\n  conflict app.txt (change feature)\n");
+    expect(sync.stdout).toContain("0 of ours merged cleanly, 1 conflict, 0 gone.\n  conflict app.txt (change feature)\n");
     handChange(t, "over", "Write the app by hand.", ["replace app.txt"], { "app.txt": "by hand\n" });
     sh(["git", "add", "-A"], { cwd: t.fork.path });
     sh(["git", "commit", "-qm", "by hand"], { cwd: t.fork.path, env: withHook(t) });
@@ -5606,7 +5614,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     t.fork.commit("synced");
     upstreamApp(t, "two", "2");
     const conflict = t.pb(["sync"], { cwd: t.fork.path });
-    expect(conflict.stdout).toContain("0 of ours merged cleanly, 1 conflicts, 0 gone.\n  conflict app.txt (change feature)\n");
+    expect(conflict.stdout).toContain("0 of ours merged cleanly, 1 conflict, 0 gone.\n  conflict app.txt (change feature)\n");
     expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("conflict  app.txt: ours has conflict markers");
     t.pb(["build"], { cwd: t.fork.path, code: 1 });
   });
@@ -5968,8 +5976,8 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     lib.write("notes.txt", NOTES.replace("one", "ONE"));
     lib.commit("shout one");
     const sync = t.pb(["sync"], { cwd: t.fork.path }).stdout;
-    expect(sync).toMatch(/^upstream: pinned \w+\. 1 upstream files changed, 0 of ours merged cleanly, 0 conflicts, 0 gone\.$/m);
-    expect(sync).toMatch(/^lib: pinned \w+\. 1 upstream files changed, 1 of ours merged cleanly, 0 conflicts, 0 gone\.$/m);
+    expect(sync).toMatch(/^upstream: pinned \w+\. 1 upstream file changed, 0 of ours merged cleanly, 0 conflicts, 0 gone\.$/m);
+    expect(sync).toMatch(/^lib: pinned \w+\. 1 upstream file changed, 1 of ours merged cleanly, 0 conflicts, 0 gone\.$/m);
     t.pb(["build"], { cwd: t.fork.path });
     expect([t.fork.read("lib/notes.txt"), t.fork.read("notes.txt")]).toEqual([NOTES.replace("one", "ONE"), NOTES.replace("one", "ONE").replace("five", "FIVE")]);
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
@@ -6388,7 +6396,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
 
     const secondEdits = [
       ["merge", "four", "FOUR", "1 of ours merged cleanly, 0 conflicts", { merged: [{ change: "feature", path: "app.txt" }], conflicts: [] }],
-      ["conflict", "two", "TWO_UP", "0 of ours merged cleanly, 1 conflicts", { merged: [], conflicts: [{ change: "feature", path: "app.txt", count: 1 }] }],
+      ["conflict", "two", "TWO_UP", "0 of ours merged cleanly, 1 conflict", { merged: [], conflicts: [{ change: "feature", path: "app.txt", count: 1 }] }],
     ] as const;
     for (const blocked of ["last-sync.json", "upstream.lock"]) {
       for (const [kind, line, edited, summary, carried] of secondEdits) {
