@@ -1,6 +1,6 @@
 // The upstreams: one bare repo per remote in the user's store, fetched shallowly, read at the pin.
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { Book, PB, refuseClimbingPaths, refuseExportedGit, refuseNestedGit } from "./book.ts";
@@ -134,8 +134,10 @@ export class Upstream {
     // --depth on a full clone would make the user's repo shallow at the pin.
     const shallow = !this.inRepo || git(["rev-parse", "--is-shallow-repository"], { cwd }) === "true" ? ["--depth=1"] : [];
     const landing = `refs/patchbook/tmp/${process.pid}-${randomUUID()}`;
+    const fetch = () => this.onRemote(["fetch", "--quiet", "--no-tags", ...shallow, "--end-of-options", this.source(), `+${ref}:${landing}`], `git fetch ${quote(redact(this.source()))} ${ref}`, cwd);
     try {
-      this.onRemote(["fetch", "--quiet", "--no-tags", ...shallow, "--end-of-options", this.source(), `+${ref}:${landing}`], `git fetch ${quote(redact(this.source()))} ${ref}`, cwd);
+      if (shallow.length) fetchSharingShallow(git(["rev-parse", "--path-format=absolute", "--git-path", "shallow"], { cwd }), fetch);
+      else fetch();
       return git(["rev-parse", `${landing}^{commit}`], { cwd });
     } finally {
       spawn(["git", "update-ref", "-d", landing], { cwd });
@@ -297,6 +299,58 @@ export class Upstream {
       if (pin.commit) this.healIfHeld(pin.commit);
     } else files = this.files(this.heal(pinned(this, pin)));
     return this.mounted(files);
+  }
+}
+
+/** The age past which a shallow.lock is taken as left by a git that crashed. A fetch waits no longer than that for one lock. */
+const SHALLOW_STALE_MS = 10 * 60_000;
+
+const statOf = (path: string): Stats | null => {
+  try {
+    return statSync(path);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A shallow fetch writes the repo's shallow file under shallow.lock, so a second fetch into the same repo fails on the lock,
+ * or because the file changed under it. Either sign fetches again once the other fetch is done, without matching git's translated messages.
+ * The wait polls the lock, not the remote, since git connects to the remote before it takes the lock.
+ */
+function fetchSharingShallow(shallowFile: string, fetch: () => void): void {
+  const lock = `${shallowFile}.lock`;
+  const minutes = SHALLOW_STALE_MS / 60_000;
+  // Past the stale age, so a lock that a crash leaves while this fetch waits is refused as stale.
+  const deadline = Date.now() + 2 * SHALLOW_STALE_MS;
+  const busy = (e: Fail) => new Fail(`${e.message}\nOther fetches into that repo kept it busy for ${2 * minutes} minutes. Run the command again.`);
+  let said = false;
+  for (;;) {
+    const before = statOf(shallowFile);
+    try {
+      return fetch();
+    } catch (e) {
+      if (!(e instanceof Fail)) throw e;
+      let held = statOf(lock);
+      const after = statOf(shallowFile);
+      if (!held && before?.mtimeMs === after?.mtimeMs && before?.ino === after?.ino && before?.size === after?.size) throw e;
+      for (; held; held = statOf(lock)) {
+        if (Date.now() - held.mtimeMs > SHALLOW_STALE_MS) {
+          throw new Fail(
+            `${e.message}\n${lock} has been held for over ${minutes} minutes, so a git process that crashed probably left it. `
+              + "If no git or patchbook is still running on that repo, delete it and run the command again.",
+          );
+        }
+        if (Date.now() > deadline) throw busy(e);
+        if (!said) {
+          warn(`patchbook: another fetch holds ${lock}. Waiting for it to finish.\n`);
+          said = true;
+        }
+        Bun.sleepSync(50 + Math.random() * 200);
+      }
+      if (Date.now() > deadline) throw busy(e);
+      Bun.sleepSync(Math.random() * 100);
+    }
   }
 }
 

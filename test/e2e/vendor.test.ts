@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { UpstreamCheck } from "../../src/api.ts";
@@ -1469,6 +1469,62 @@ exec '${Bun.which("git")}' "$@"
     sh(["git", "gc", "-q", "--prune=now"], { cwd: store });
     rmSync(t.up.path, { recursive: true });
     expect(words(t.pb(["upstream", "plugin"], { cwd: t.repo.path }).stdout)).toEqual(["README.md", "agents/helper.md", "skills/hello/SKILL.md"]);
+  });
+
+  const emptyStore = (t: VendorCase): string => {
+    const store = storeOf(t);
+    rmSync(store, { recursive: true });
+    sh(["git", "init", "-q", "--bare", store], { cwd: t.tmp });
+    return store;
+  };
+  const pbAsync = async (t: VendorCase, args: string[]): Promise<{ code: number | null; stderr: string }> => {
+    const p = Bun.spawn([...CMD, ...args], { cwd: t.repo.path, env: t.env, stdout: "ignore", stderr: "pipe" });
+    const [code, stderr] = await Promise.all([p.exited, new Response(p.stderr).text()]);
+    return { code, stderr };
+  };
+
+  test("concurrent fetches into one store all succeed", async () => {
+    const t = new VendorCase();
+    try {
+      for (let round = 0; round < 4; round++) {
+        emptyStore(t);
+        const runs = await Promise.all(Array.from({ length: 8 }, () => pbAsync(t, ["upstream", "plugin"])));
+        expect(runs.filter((r) => r.code !== 0).map((r) => r.stderr)).toEqual([]);
+      }
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+
+  test("a fetch waits for another fetch's shallow.lock", async () => {
+    const t = new VendorCase();
+    try {
+      const lock = join(emptyStore(t), "shallow.lock");
+      writeFileSync(lock, "");
+      const fetches = join(t.tmp, "fetches");
+      const git = sh(["sh", "-c", "command -v git"], { cwd: t.tmp }).stdout.trim();
+      writeFileSync(join(t.tmp, "bin", "git"), `#!/bin/sh\n[ "$1" = fetch ] && echo fetch >> '${fetches}'\nexec '${git}' "$@"\n`, { mode: 0o755 });
+      const release = setInterval(() => {
+        if (!existsSync(fetches)) return;
+        clearInterval(release);
+        setTimeout(() => rmSync(lock), 1000);
+      }, 20);
+      const run = await pbAsync(t, ["upstream", "plugin"]);
+      expect(run).toEqual({ code: 0, stderr: expect.stringContaining(`another fetch holds ${lock}`) });
+      expect(read(fetches)).toBe("fetch\nfetch\n");
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+
+  vendorTest("a fetch refuses a shallow.lock a crashed git left behind", (t) => {
+    const lock = join(emptyStore(t), "shallow.lock");
+    writeFileSync(lock, "");
+    const hourAgo = new Date(Date.now() - 3600_000);
+    utimesSync(lock, hourAgo, hourAgo);
+    const err = t.pb(["upstream", "plugin"], { cwd: t.repo.path, code: 1, timeout: 30_000 }).stderr;
+    expect(err).toContain(`${lock} has been held for over 10 minutes`);
+    expect(existsSync(lock)).toBe(true);
   });
 
   vendorTest("check keeps the pin it compares with and leaves the head it fetches to gc", (t) => {
