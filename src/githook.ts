@@ -289,31 +289,40 @@ function isUnrecorded(book: Book, current: ReadonlyMap<string, File>, key: strin
 
 const NEW_SCRIPT_MODE: Mode = 0o755;
 
-async function putFirst(book: Book, hook: Extract<Hook, { kind: "script" }>, wire: Wire, undo?: Undo): Promise<void> {
+/** Puts the wire's lines first in a manager's script. Says whether the script holds them, so false when the filesystem refused the edit. */
+async function putFirst(book: Book, hook: Extract<Hook, { kind: "script" }>, wire: Wire, undo?: Undo): Promise<boolean> {
   const where = shown(book.root, hook.path);
   if (writesThroughALink(book, hook.path)) {
     warn(ADD_TO_FOREIGN(where));
-    return;
+    return true;
   }
   const text = exists(hook.path) ? readBytes(hook.path) : null;
   const edited = withPatchbook(text ?? new Uint8Array(), wire);
   const wrote = text === null || !bytesEqual(edited, text);
   if (wrote) {
     undo?.hold(hook.path);
-    if (text === null) mkdirs(dirname(hook.path));
-    writeBytes(hook.path, edited);
-    if (text === null) chmodSync(hook.path, NEW_SCRIPT_MODE);
+    try {
+      if (text === null) mkdirs(dirname(hook.path));
+      writeBytes(hook.path, edited);
+      if (text === null) chmodSync(hook.path, NEW_SCRIPT_MODE);
+    } catch (e) {
+      const said = fsMessage(e);
+      if (said === null) throw e;
+      warn(`patchbook: couldn't put patchbook in ${where} (${said}). Put these lines at the top:\n\n${wire.lines}`);
+      return false;
+    }
   }
   const key = relative(book.root, hook.path);
   if (book.layout.kind !== "fork" || !isUnrecorded(book, book.currentOutput(), key, wire.calls)) {
     if (wrote) warn(wire.put(hook.manager, where) + "\n");
-    return;
+    return true;
   }
   const seen = book.seen("disk");
   const newScript = text === null ? seen.get(key) : undefined;
   if (newScript) seen.set(key, { ...newScript, mode: NEW_SCRIPT_MODE, chosen: true });
   recordAndStage(book, seen, key, wire.intent(hook.manager, where), newScript !== undefined);
   warn(`${wire.put(hook.manager, where)}, recorded the edit in the patchbook, and staged both\n`);
+  return true;
 }
 
 function recordAndStage(book: Book, seen: ReadonlyMap<string, Seen>, key: string, intent: string, newScript: boolean): void {
@@ -500,8 +509,7 @@ async function installPreCommit(book: Book, hook: Hook, undo?: Undo): Promise<bo
     case "git":
       return true;
     case "script":
-      await putFirst(book, hook, PRE_COMMIT_WIRE, undo);
-      return true;
+      return await putFirst(book, hook, PRE_COMMIT_WIRE, undo);
     case "config": {
       const files = configFiles(book.root, hook.manager);
       if (files.length > 1) {

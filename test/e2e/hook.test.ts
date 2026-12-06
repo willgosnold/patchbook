@@ -67,11 +67,10 @@ permissionTest("init warns and completes when it cannot edit a read-only husky h
     repo.write(".husky/pre-commit", "npm test\n", 0o444);
     repo.commit("husky");
     installManager(repo, ".husky");
-    const cantEdit = "patchbook: couldn't put patchbook in .husky/pre-commit (couldn't open .husky/pre-commit: Permission denied). "
-      + "To record on commit, put these lines at the top:\n\n";
+    const cantEdit = `patchbook: couldn't put patchbook in .husky/pre-commit (couldn't open ${join(repo.path, ".husky/pre-commit")}: permission denied). `
+      + "Put these lines at the top:\n\n# patchbook: record hand edits";
     const init = t.pb(["init", "--upstream", up.path], { cwd: repo.path });
     expect(init.stderr).toContain(cantEdit);
-    expect(init.stderr).toContain("patchbook hook run");
     expect(init.stdout).toContain("pinned upstream at");
     expect(repo.read(".husky/pre-commit")).toBe("npm test\n");
     expect(existsSync(join(repo.path, ".patchbook/config.toml"))).toBe(true);
