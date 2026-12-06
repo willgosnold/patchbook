@@ -4056,6 +4056,20 @@ exec '${Bun.which("git")}' "$@"
     expect(t.repo.read("vendor/other/b.md")).toBe("b\n");
   });
 
+  vendorTest("check reports every upstream when one upstream's head is refused", (t) => {
+    const extra = extraAt(t);
+    t.pb(["track", "extra", extra.path, "--mount", "extra"], { cwd: t.repo.path });
+    t.up.write("plugin/agents/new.md", "New.\n");
+    t.up.commit("new agent");
+    withBlobAt(t, extra, ".git/config");
+    const refused = "upstream extra holds .git/config, which git reads as .git, so a build would put a git repo of its own in your tree.";
+    const out = t.pb(["check"], { cwd: t.repo.path, code: 1 });
+    expect(out.stderr).toContain(`patchbook: ${refused}`);
+    expect(JSON.parse(out.stdout).moved).toBe(true);
+    expect(checkedUpstream(out.stdout, "plugin")).toEqual({ name: "plugin", pinned: expect.any(String), head: expect.any(String), moved: true, files: ["added agents/new.md"] });
+    expect(checkedUpstream(out.stdout, "extra")).toMatchObject({ moved: true, files: [], refused: `${refused} Nothing was changed.` });
+  });
+
   vendorTest("a refused track vendor leaves no upstream block and status as it was", (t) => {
     const config = join(t.repo.path, ".patchbook/config.toml");
     const kept = readFileSync(config);
