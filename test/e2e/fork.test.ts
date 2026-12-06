@@ -1938,7 +1938,7 @@ describe("ForkTest", () => {
       const before = tree(t.fork.path);
       const { stderr } = t.pb(["intent", name], { cwd: t.fork.path, code: 1 });
       expect(stderr.startsWith(`patchbook: claude didn't return a usable name and intent. ${says}`)).toBe(true);
-      expect(stderr.endsWith(`${reply}\nPass a name and --intent instead.\n`)).toBe(true);
+      expect(stderr.endsWith(`${reply}\nTo write it yourself:\n  patchbook intent ${name} --intent "<yours>"\n`)).toBe(true);
       expect(tree(t.fork.path)).toEqual(before);
     });
   }

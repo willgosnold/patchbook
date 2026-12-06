@@ -25,7 +25,7 @@ const { meantMode, outputMode, recordedModes } = await import("../src/lib/fs.ts"
 const { redact, refuseCredentials } = await import("../src/lib/proc.ts");
 const { classify, needOf } = await import("../src/record.ts");
 const { bytesEqual, encode, quote } = await import("../src/lib/text.ts");
-const { setting, setToml, USER_CONFIG } = await import("../src/settings.ts");
+const { setting, SETTINGS, setToml, USER_CONFIG } = await import("../src/settings.ts");
 const { lastSyncText, parseLastSync } = await import("../src/sync.ts");
 
 type Entry = ReturnType<typeof readEntries> extends Map<string, infer E> ? E : never;
@@ -1287,12 +1287,12 @@ describe.skipIf(!inSandbox)("writeIntents", () => {
 
   test("shows the last 500 characters of a failed model's errors without splitting one", async () => {
     const book = await answering(`printf '${"😀".repeat(600)}!' >&2; exit 1`);
-    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`sh failed: ${"😀".repeat(499)}!. Pass --intent instead.`);
+    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`sh failed: ${"😀".repeat(499)}!.`);
   });
 
   test("shows the first 500 characters of an unusable reply without splitting one", async () => {
     const book = await answering(`printf '!${"😀".repeat(600)}'`);
-    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`.\n!${"😀".repeat(499)}\nPass a name and --intent instead.`);
+    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`.\n!${"😀".repeat(499)}`);
   });
 
   test("lists a change with no intent as (no intent yet) in the prompt, never None or nothing", async () => {
@@ -1486,6 +1486,11 @@ describe("parseChange reads the intent", () => {
     expect(intentOf("intent:   ")).toBeNull();
     expect(intentOf("intent (by patchbook):")).toBeNull();
   });
+});
+
+test("the intent settings' help says patchbook writes the intent when no model does (#352)", () => {
+  expect(SETTINGS["intent.timeout"].help).toBe("seconds to wait for the model before patchbook writes the intent from the edits");
+  expect(SETTINGS["intent.provider"].help).toEndWith("or none so record writes intents from the edits");
 });
 
 describe("an intent patchbook writes from the edits", () => {

@@ -15,6 +15,7 @@ import { configured, readToml, type Source, setting, SETTINGS, type Table, USER_
 
 export const NO_MODEL = "none";
 
+/** A model call that failed. Its message says what failed, and the command that shows it says what to do instead. */
 export class ModelFailed extends Fail {
   constructor(readonly why: string, message: string) {
     super(message);
@@ -132,7 +133,7 @@ export function intentSettings(book: Book | null, quiet = false, sources?: Map<s
   if (!provider) {
     const found = Array.from(PROVIDERS.keys()).filter((p) => which(p));
     if (!found.length && !quiet) {
-      throw new ModelFailed("no claude or codex CLI found", "writing an intent needs the claude or codex CLI. Install one, or pass --intent.");
+      throw new ModelFailed("no claude or codex CLI found", "writing an intent needs the claude or codex CLI, and neither is installed.");
     }
     provider = found[0] ?? "claude";
   }
@@ -166,21 +167,21 @@ export function intentSettings(book: Book | null, quiet = false, sources?: Map<s
 }
 
 function askModel(provider: string, spec: Provider, model: string, effort: string, seconds: number, prompt: string): string {
-  if (!which(provider)) throw new ModelFailed(`the ${provider} CLI isn't installed`, `the ${provider} CLI isn't installed. Install it, or pass --intent.`);
+  if (!which(provider)) throw new ModelFailed(`the ${provider} CLI isn't installed`, `the ${provider} CLI isn't installed.`);
   const tmp = mkdtempSync(join(tmpdir(), "tmp"));
   let result;
   try {
     result = spawn(spec.command(model, effort, tmp), { cwd: tmp, input: encode(prompt), timeout: Math.ceil(seconds * 1000) });
   } catch (e) {
     const reason = `the ${provider} CLI can't start: ${String(e instanceof Error ? e.message : e).split("\n")[0]}`;
-    throw new ModelFailed(reason, `${reason}. Pass --intent instead.`);
+    throw new ModelFailed(reason, `${reason}.`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  if (result.timedOut) throw new ModelFailed(`${provider} took longer than ${seconds}s`, `${provider} took longer than ${seconds}s (intent.timeout). Pass --intent instead.`);
+  if (result.timedOut) throw new ModelFailed(`${provider} took longer than ${seconds}s`, `${provider} took longer than ${seconds}s (intent.timeout).`);
   if (result.code !== 0) {
     const said = Array.from(decodeReplace(result.stderr).trim()).slice(-500).join("");
-    throw new ModelFailed(`${provider} failed: ${said.split("\n")[0] || `exit code ${result.code}`}`, `${provider} failed: ${said}. Pass --intent instead.`);
+    throw new ModelFailed(`${provider} failed: ${said.split("\n")[0] || `exit code ${result.code}`}`, `${provider} failed: ${said}.`);
   }
   return decodeReplace(result.stdout);
 }
@@ -285,7 +286,7 @@ export type Reply = { change: string | null; intents: ReadonlyMap<string, string
 /** Ask the chosen model, in one call, for the intent of the fresh edits and of every refresh. */
 export function writeIntents(book: Book, offered: ReadonlyMap<string, Change>, fresh: Fresh | null, refresh: readonly Refresh[]): Reply {
   const [provider, model, effort] = intentSettings(book);
-  if (provider === NO_MODEL) throw new ModelFailed("intent.provider is none", "intent.provider is none, so no model writes intents. Pass --intent.");
+  if (provider === NO_MODEL) throw new ModelFailed("intent.provider is none", "intent.provider is none, so no model writes intents.");
   const listed = Array.from(offered.values(), (c) => `${c.name}: ${c.intent?.text ?? "(no intent yet)"}`).join("\n") || "(none yet)";
   const picking = fresh !== null && fresh.named && fresh.name === null;
   const said = [
@@ -307,7 +308,7 @@ export function writeIntents(book: Book, offered: ReadonlyMap<string, Change>, f
   const reply = askModel(provider, PROVIDERS.get(provider)!, model, effort, seconds, intentPrompt(listed, replyShape(picking, fresh !== null, refresh.length > 0), subjects));
   const unusable = (why: string) => new ModelFailed(
     `${provider} didn't return a usable name and intent: ${why.split("\n")[0]!.replace(/\.$/, "")}`,
-    `${provider} didn't return a usable name and intent. ${why}\n${Array.from(reply.trim()).slice(0, 500).join("")}\nPass a name and --intent instead.`,
+    `${provider} didn't return a usable name and intent. ${why}\n${Array.from(reply.trim()).slice(0, 500).join("")}`,
   );
   let answer;
   try {
