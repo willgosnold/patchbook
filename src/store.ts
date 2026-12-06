@@ -152,6 +152,29 @@ export class Upstream {
     if (!this.has(commit)) this.fetch(commit);
   }
 
+  /**
+   * The commit `upstream --since` names. In an in-repo upstream, HEAD and the repo's branches are the fork's, so
+   * they are read in the upstream instead. Any other name or commit id is read here, then fetched if it isn't here.
+   */
+  since(ref: string): string {
+    const cwd = this.gitDir();
+    const resolved = (r: string) => {
+      const out = spawn(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", `${r}^{commit}`], { cwd });
+      return out.code === 0 ? decode(out.stdout).trim() : null;
+    };
+    const at = ref.search(/[~^]/);
+    const base = at < 0 ? ref : ref.slice(0, at);
+    const full = () => decode(spawn(["git", "rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", base], { cwd }).stdout).trim();
+    if (this.inRepo && (base === "HEAD" || base === "@" || full().startsWith("refs/heads/"))) {
+      const commit = this.fetch(base);
+      if (at < 0) return commit;
+      const found = resolved(commit + ref.slice(at));
+      if (!found) throw new Fail(`can't find ${ref} in upstream ${this.name}: ${commit.slice(0, 7)} is its ${base}, and ${ref.slice(at)} goes past the history fetched.`);
+      return found;
+    }
+    return resolved(ref) ?? this.fetch(ref);
+  }
+
   /** Only a pin gets a ref, so a head that was only looked at stays prunable. */
   keep(commit: string): string {
     this.have(commit);
@@ -509,19 +532,22 @@ export async function cmdUpstream(args: { name: string; path: string | null; dif
   const pin = u.pin();
   if (!pin.tree) throw new Fail(`upstream ${u.name} has no pin yet. Run: patchbook sync ${u.name}`);
   const commit = u.heal(pinned(u, pin));
-  if (args.diff || args.since) {
-    const old = args.since || readLastSync(book)?.upstreams.find((r) => r.name === u.name)?.from || "";
-    if (!old) throw new Fail(`no earlier pin of ${u.name} to compare with; pass --since <commit>`);
-    if (args.since) u.have(old);
-    else u.heal(old);
+  if (args.diff || args.since !== null) {
+    let old: string;
+    if (args.since !== null) old = u.since(args.since);
+    else {
+      old = readLastSync(book)?.upstreams.find((r) => r.name === u.name)?.from || "";
+      if (!old) throw new Fail(`no earlier pin of ${u.name} to compare with; pass --since <commit>`);
+      u.heal(old);
+    }
     const where = [u.path, args.path].filter((p) => p).join("/");
     const rel = u.path ? [`--relative=${u.path}/`] : [];
-    const diff = run(["git", "diff", "--no-color", ...rel, old, commit, "--", ...(where ? [where] : [])], { cwd: u.gitDir() });
+    const diff = run(["git", "--literal-pathspecs", "diff", "--no-color", ...rel, old, commit, "--", ...(where ? [where] : [])], { cwd: u.gitDir() });
     verbatim(decodeReplace(diff));
     return 0;
   }
   const files = u.files(commit);
-  if (args.export) {
+  if (args.export !== null) {
     const dest = resolve(args.export);
     refuseExportedGit(u.name, dest, files.keys());
     if (lexists(dest) && !(isDir(dest) && readdirSync(dest).length === 0)) throw new Fail(`can't export upstream ${u.name} into ${dest}, which already exists and isn't empty. Name a new or empty folder. Nothing was changed.`);

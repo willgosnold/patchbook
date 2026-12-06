@@ -245,8 +245,8 @@ export const PROGRAM: Program = {
       args: { name: arg("the upstream to read"), path: arg.optional("a path inside the upstream, as upstream has it") },
       options: {
         diff: flag("what upstream changed in the last sync"),
-        since: option("commit", "what upstream changed since <commit>"),
-        export: option("dir", "write every file at the pin into <dir>"),
+        since: option.nonEmpty("commit", "what upstream changed since <commit>, branch or tag"),
+        export: option.nonEmpty("dir", "write every file at the pin into <dir>"),
       },
       exclusive: [["diff", "since", "export"], ["path", "export"]],
       run: cmdUpstream,

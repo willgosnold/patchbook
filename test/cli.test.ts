@@ -119,7 +119,7 @@ arguments:
 
 options:
   --diff            what upstream changed in the last sync
-  --since <commit>  what upstream changed since <commit>
+  --since <commit>  what upstream changed since <commit>, branch or tag
   --export <dir>    write every file at the pin into <dir>
   -h, --help        show this help
 `,
