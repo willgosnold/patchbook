@@ -1,8 +1,8 @@
 import { describe, expect } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Repo, permissionTest, sh } from "../helpers";
-import { read, lockPin, ForkCase, forkTest } from "../e2e-fixtures.ts";
+import { read, lockPin, ForkCase, forkTest, storeRefs } from "../e2e-fixtures.ts";
 
 describe("ReadOnlyLockTest", () => {
   const upstreamLock = (t: ForkCase) => join(t.fork.path, ".patchbook/upstream.lock");
@@ -243,4 +243,49 @@ describe("RecordRollbackTest", () => {
     t.pb(["record", "extra"], { cwd: t.fork.path });
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
+});
+
+describe("FailedTrackTest", () => {
+  const library = (t: ForkCase) => {
+    const lib = new Repo(join(t.tmp, "lib"));
+    lib.write("a.txt", "lib\n");
+    return { lib, commit: lib.commit("lib") };
+  };
+
+  const trackRefused = (t: ForkCase, url: string) => {
+    const config = join(t.fork.path, ".patchbook/config.toml");
+    sh(["chmod", "a-w", config], { cwd: t.fork.path });
+    try {
+      return t.pb(["track", "lib", url], { cwd: t.fork.path, code: 1 });
+    } finally {
+      sh(["chmod", "u+w", config], { cwd: t.fork.path });
+    }
+  };
+
+  permissionTest("a track that fails after its sync says nothing it undid and leaves the hook and the store as they were", (t) => {
+    const { lib, commit } = library(t);
+    const hook = join(t.fork.path, ".git/hooks/pre-commit");
+    rmSync(hook);
+    const out = trackRefused(t, lib.path);
+    expect(out.stdout).toBe("");
+    expect(out.stderr).toBe(`patchbook: couldn't write ${realpathSync(join(t.fork.path, ".patchbook/config.toml"))}: permission denied\n`);
+    expect(existsSync(hook)).toBe(false);
+    expect(storeRefs(t)).toEqual([]);
+    const done = t.pb(["track", "lib", lib.path], { cwd: t.fork.path });
+    expect(done.stdout).toStartWith(`lib: pinned ${commit.slice(0, 7)}.`);
+    expect(done.stderr).toContain("installed a pre-commit hook");
+    expect(storeRefs(t).map((r) => r.split(" ")[1])).toEqual([`refs/pins/${commit}`]);
+  }, ForkCase);
+
+  permissionTest("a track that fails keeps a store reference another repo made", (t) => {
+    const { lib, commit } = library(t);
+    const other = new Repo(join(t.tmp, "other"));
+    other.write("README.md", "mine\n");
+    other.commit("start");
+    t.pb(["init", "--upstream", lib.path, "--name", "lib", "--output-from", "", "--output-to", "out"], { cwd: other.path });
+    const before = storeRefs(t);
+    expect(before.map((r) => r.split(" ")[1])).toEqual([`refs/pins/${commit}`]);
+    trackRefused(t, lib.path);
+    expect(storeRefs(t)).toEqual(before);
+  }, ForkCase);
 });
