@@ -1,5 +1,6 @@
 // subprocess.run on Bun.spawnSync. Node's spawnSync fails with ENOBUFS above 1 MB of output by
 // default, and `git cat-file --batch` on a real upstream is already past that.
+import { dirname } from "node:path";
 import { Fail } from "./fail.ts";
 import { decode, decodeReplace, withoutFinalNewline } from "./text.ts";
 
@@ -26,6 +27,12 @@ export function spawn(args: readonly string[], { cwd, input, env, timeout }: Spa
   }
   const empty = new Uint8Array();
   return { code: result.exitCode, stdout: result.stdout ?? empty, stderr: result.stderr ?? empty, timedOut: result.exitedDueToTimeout === true };
+}
+
+/** git run in `dir` with no config, no attributes and none of our GIT_* variables, finding no repo above `dir`, so its output is the same on every machine. */
+export function isolatedGit(args: readonly string[], dir: string): Finished {
+  const env = { PATH: process.env["PATH"], HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dirname(dir) };
+  return spawn(["git", ...args], { cwd: dir, env });
 }
 
 const WEB_SCHEMES = /(^|\+)(https?|ftps?)$/i;

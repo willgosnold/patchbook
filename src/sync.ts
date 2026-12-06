@@ -11,7 +11,7 @@ import { installHookOrWarn } from "./githook.ts";
 import { Fail } from "./lib/fail.ts";
 import { exists, type File, isSymlink, lexists, LINK, mkdirs, type Mode, nonFolders, pjoin, readDisk, readText, readTextReplace, resolve, sameFile, setsMode, writeDisk, writeText } from "./lib/fs.ts";
 import { similarity } from "./lib/match.ts";
-import { spawn } from "./lib/proc.ts";
+import { isolatedGit, spawn } from "./lib/proc.ts";
 import { boolean, count, jsonText, list, named, nullable, object, oid, readJson, type Shape, string, table, versioned } from "./lib/shape.ts";
 import { say, verbatim, warn } from "./lib/term.ts";
 import { byCodePoint, bytesEqual, decode, decodeReplace, isText, quote } from "./lib/text.ts";
@@ -70,16 +70,13 @@ export function upstreamDelta(old: ReadonlyMap<string, File>, now: ReadonlyMap<s
   return out;
 }
 
-/** `git merge-file` on three versions: the merged text and the number of conflicts. */
+/** `git merge-file` on three versions: the merged text and the number of conflicts. Git runs isolated, so the markers are the same two-way style on every machine. */
 function mergeFile(ours: Uint8Array, base: Uint8Array, theirs: Uint8Array): { merged: Uint8Array; conflicts: number } {
   const tmp = mkdtempSync(join(tmpdir(), "tmp"));
   try {
-    const paths = (["ours", "base", "upstream"] as const).map((name, i) => {
-      const p = join(tmp, name);
-      writeDisk(p, { data: [ours, base, theirs][i]!, mode: 0o644 });
-      return p;
-    });
-    const result = spawn(["git", "merge-file", "-p", "-L", "ours", "-L", "base", "-L", "upstream", ...paths]);
+    const names = ["ours", "base", "upstream"] as const;
+    names.forEach((name, i) => writeDisk(join(tmp, name), { data: [ours, base, theirs][i]!, mode: 0o644 }));
+    const result = isolatedGit(["merge-file", "-p", "-L", "ours", "-L", "base", "-L", "upstream", ...names], tmp);
     if (result.code === null || result.code > 127) throw new Fail(`git merge-file failed: ${decodeReplace(result.stderr)}`);
     return { merged: result.stdout, conflicts: result.code };
   } finally {
