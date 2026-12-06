@@ -4809,3 +4809,71 @@ exec '${Bun.which("git")}' "$@"
     expect(t.pb(["status"], { cwd: t.repo.path, code: 1 }).stderr).toContain("Use [[upstream]] with a name");
   });
 });
+
+describe("status and the hook catch what build refuses", () => {
+  vendorTest("status reports an output path that build refuses because it leaves the output folder (#362)", (t) => {
+    t.missingScaffoldPatchBuild();
+    t.repo.write("notes/x.md", "keep\n");
+    t.repo.write("skills/zz/x.md", "stale\n");
+    t.repo.commit("a file under skills/zz");
+    rmSync(join(t.repo.path, "skills/zz"), { recursive: true });
+    symlinkSync("../notes", join(t.repo.path, "skills/zz"));
+    t.repo.write(".gitignore", "/skills/zz\n");
+    expect(t.pb(["build", "--force"], { cwd: t.repo.path, code: 1 }).stderr).toContain("outside the output folder");
+    const status = t.pb(["status"], { cwd: t.repo.path, code: 1 }).stdout;
+    expect(status).toContain("invalid   skills/zz/x.md: ");
+    expect(status).toContain("outside the output folder, so `patchbook build` refuses it. Put a real folder in place of the link or file on its path");
+    const json = JSON.parse(t.pb(["status", "--json"], { cwd: t.repo.path, code: 1 }).stdout);
+    expect(json.problems).toContainEqual(expect.objectContaining({ problem: "invalid", file: "skills/zz/x.md" }));
+  });
+
+  vendorTest("a hooks.ts that is a link to nothing is an error that names it (#174)", (t) => {
+    t.repo.write("gone-target.ts", "export function check() { return []; }\n");
+    symlinkSync(join(t.repo.path, "gone-target.ts"), join(t.repo.path, ".patchbook/hooks.ts"));
+    rmSync(join(t.repo.path, "gone-target.ts"));
+    for (const args of [["status"], ["status", "--json"]]) {
+      const out = t.pb(args, { cwd: t.repo.path, code: 1 });
+      expect(out.stderr).toContain(".patchbook/hooks.ts is a link to nothing");
+      expect(out.stdout).not.toContain("no problems");
+      expect(out.stderr).not.toContain("    at ");
+    }
+  });
+
+  vendorTest("commit refuses an output root staged as a file after the folder is put back (#181)", (t) => {
+    t.missingScaffoldPatchBuild();
+    sh(["git", "add", ".patchbook"], { cwd: t.repo.path });
+    sh(["git", "commit", "-qm", "built"], { cwd: t.repo.path, env: { ...t.env, PATCHBOOK_HOOK: "1" } });
+    const patchbook = tree(join(t.repo.path, ".patchbook"));
+    rmSync(join(t.repo.path, "skills"), { recursive: true });
+    t.repo.write("skills", "x");
+    sh(["git", "add", "-A"], { cwd: t.repo.path });
+    rmSync(join(t.repo.path, "skills"));
+    mkdirSync(join(t.repo.path, "skills"));
+    const head = sh(["git", "rev-parse", "HEAD"], { cwd: t.repo.path }).stdout;
+    const commit = sh(["git", "commit", "-qm", "replace output root"], { cwd: t.repo.path, check: false, env: { ...t.env, PATCHBOOK_HOOK: "1" } });
+    expect(commit.code).not.toBe(0);
+    expect(commit.stderr).toContain("skills is a file now");
+    expect(commit.stderr).toContain("can't record a folder turned into a file");
+    expect(sh(["git", "rev-parse", "HEAD"], { cwd: t.repo.path }).stdout).toBe(head);
+    expect(tree(join(t.repo.path, ".patchbook"))).toEqual(patchbook);
+  });
+
+  for (const [shown, value] of [["NaN", "NaN"], ['"high"', '"high"'], ["2", "2"]] as const) {
+    vendorTest(`status refuses a check hook whose similarity is ${shown} (#220)`, (t) => {
+      writeFileSync(join(t.repo.path, ".patchbook/hooks.ts"), dedent(`
+        export function check() {
+          return [{
+            problem: "orphan", file: "skills/hello/SKILL.md", hash: "abc", kind: "keep", rules: "", intent: "Keep it.",
+            upstream: "u", patched: "u", nearest: [{ line: 1, hash: "h", similarity: ${value} }],
+          }];
+        }
+      `));
+      for (const args of [["status"], ["status", "--json"]]) {
+        const out = t.pb(args, { cwd: t.repo.path, code: 1 });
+        expect(out.stderr).toContain(`.patchbook/hooks.ts: check()[0].nearest[0].similarity must be a number from 0 to 1, not ${shown}`);
+        expect(out.stdout).not.toContain("NaN%");
+        expect(out.stderr).not.toContain("    at ");
+      }
+    });
+  }
+});
