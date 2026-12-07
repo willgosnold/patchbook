@@ -79,8 +79,8 @@ describe("VendorTest", () => {
     const store = storeOf(t);
     const pin = lockPin(read(join(t.repo.path, ".patchbook/upstream.lock")), "upstream").commit;
     dropRefs(store);
-    mkdirSync(join(store, "refs/pins"), { recursive: true });
-    writeFileSync(join(store, "refs/pins", `${pin}.lock`), "");
+    mkdirSync(join(store, "refs/patchbook/pins"), { recursive: true });
+    writeFileSync(join(store, "refs/patchbook/pins", `${pin}.lock`), "");
     t.repo.write("out/app.txt", "ONE\n");
     gitIn(t, ["add", "-A"]);
     const commit = hookedCommit(t, ["-qm", "shout"]);
