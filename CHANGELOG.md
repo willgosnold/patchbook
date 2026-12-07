@@ -42,7 +42,7 @@ A failed `init` or `track` leaves no trace. It prints only the error, with no `p
 
 When `check` refused one upstream, for example a head that holds a path git reads as `.git`, it stopped and printed no JSON. Now it prints the refusal on stderr, reports every upstream, gives the refused one a `refused` field with the message, and exits 1 (#211).
 
-An upstream that `check` can't reach, because `git ls-remote` or `git fetch` fails, no longer hides the others either. Its entry has `refused` with git's error, and the message names the upstream, as in `upstream beta: git ls-remote "…" refs/heads/main failed:`. Every command that contacts an upstream now names it that way. When `ls-remote` fails, the entry keeps the pinned commit as `head` and says `"moved": false`. When only the fetch fails, `head` is the real head and `moved` says whether it differs from the pin (#414).
+An upstream that `check` can't reach, because `git ls-remote` or `git fetch` fails, no longer hides the others either. Its entry has `refused` with git's error, and the message names the upstream, as in `upstream beta: git ls-remote "…" refs/heads/main failed:`. `sync`, `status` and `upstream` name it the same way when they can't read an upstream's head or fetch from it. When `ls-remote` fails, the entry keeps the pinned commit as `head` and says `"moved": false`. When only the fetch fails, `head` is the real head and `moved` says whether it differs from the pin (#414).
 
 ### Upstream file names patchbook can't carry are refused cleanly
 
