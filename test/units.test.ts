@@ -24,7 +24,7 @@ const { Fail } = await import("../src/lib/fail.ts");
 const { meantMode, outputMode, recordedModes } = await import("../src/lib/fs.ts");
 const { redact, refuseCredentials } = await import("../src/lib/proc.ts");
 const { classify, needOf } = await import("../src/record.ts");
-const { bytesEqual, encode, quote } = await import("../src/lib/text.ts");
+const { bytesEqual, encode, quote, quoteBytes } = await import("../src/lib/text.ts");
 const { setting, SETTINGS, setToml, USER_CONFIG } = await import("../src/settings.ts");
 const { lastSyncText, parseLastSync } = await import("../src/sync.ts");
 
@@ -2392,5 +2392,13 @@ describe("a hook manager config's pre-commit entries", () => {
     ["a lefthook TOML command limited with glob", "command", "lefthook.toml", `[pre-commit.commands.patchbook]\nglob = "*.md"\nrun = "patchbook hook run"\n`],
   ])("%s is not taken for patchbook's hook", (_what, kind, file, config) => {
     expect(decide(file, config)).toBe(`its pre-commit already has a ${kind} named patchbook that doesn't always call \`patchbook hook run\``);
+  });
+});
+
+describe("quoteBytes", () => {
+  test("quotes UTF-8 as quote does, and writes each other byte as three octal digits", () => {
+    expect(quoteBytes(encode("café ‮\n\"x\""))).toBe(quote("café ‮\n\"x\""));
+    expect(quoteBytes(Uint8Array.from([0x62, 0xff, 0xc3, 0x0a, 0xe2, 0x82]))).toBe('"b\\377\\303\\n\\342\\202"');
+    expect(quoteBytes(Uint8Array.from([0xc3, 0xa9, 0x80, 0xed, 0xa0, 0x80]))).toBe('"é\\200\\355\\240\\200"');
   });
 });

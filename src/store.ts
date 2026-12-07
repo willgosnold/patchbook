@@ -9,7 +9,7 @@ import { exists, type File, GITLINK, isDir, isSymlink, lexists, mkdirs, type Mod
 import { sha1 } from "./lib/hash.ts";
 import { git, redact, run, spawn } from "./lib/proc.ts";
 import { say, verbatim, warn } from "./lib/term.ts";
-import { byCodePoint, decode, decodeReplace, encode, quote } from "./lib/text.ts";
+import { byCodePoint, decode, decodeReplace, encode, isText, quote, quoteBytes } from "./lib/text.ts";
 import { storeDir, type Table } from "./settings.ts";
 import { readLastSync } from "./sync.ts";
 
@@ -277,7 +277,7 @@ export class Upstream {
   /** Upstream's files at a commit, relative to the upstream path. */
   files(commit: string): Files {
     this.have(commit);
-    const files = treeFiles(this.gitDir(), commit, this.path);
+    const files = treeFiles(this.gitDir(), commit, this.path, `upstream ${this.name}`);
     refuseClimbingPaths(this.name, files.keys());
     return files;
   }
@@ -285,7 +285,7 @@ export class Upstream {
   /** The mounted paths of upstream's files at a commit, without reading their bytes. */
   paths(commit: string): string[] {
     this.have(commit);
-    return treeEntries(this.gitDir(), commit, this.path).map((e) => this.key(e.rel));
+    return treeEntries(this.gitDir(), commit, this.path, `upstream ${this.name}`).map((e) => this.key(e.rel));
   }
 
   /** Hash the vendored copy as git would commit it, and read its files. */
@@ -420,27 +420,39 @@ export function pinned(u: Upstream, pin: Pin): string {
   return pin.commit;
 }
 
-function treeEntries(gd: string, tree: string, path: string): { rel: string; mode: Mode; oid: string }[] {
+type TreeEntry = { rel: string; kind: string; mode: Mode; oid: string };
+
+/** Every entry of the tree, submodules included. `owner` names whose tree it is in the refusal of a name that isn't UTF-8, which no file under .patchbook can hold. */
+function treeItems(gd: string, tree: string, path: string, owner: string): TreeEntry[] {
   const args = ["ls-tree", "-r", "-z", "--full-tree", tree, ...(path ? ["--", path] : [])];
-  const entries: { rel: string; mode: Mode; oid: string }[] = [];
-  for (const item of decode(run(["git", "--literal-pathspecs", ...args], { cwd: gd })).split("\0")) {
-    if (!item) continue;
-    const tab = item.indexOf("\t");
-    const [mode = "", kind, oid = ""] = item.slice(0, tab).split(" ");
-    const found = item.slice(tab + 1);
-    if (kind !== "blob") continue; // submodules are not copied
-    entries.push({ rel: path ? found.slice(path.length + 1) : found, mode: normMode(parseInt(mode, 8)), oid });
+  const entries: TreeEntry[] = [];
+  const out = run(["git", "--literal-pathspecs", ...args], { cwd: gd });
+  for (let start = 0, end = out.indexOf(0); end >= 0; start = end + 1, end = out.indexOf(0, start)) {
+    const tab = out.indexOf(9, start);
+    const [mode = "", kind = "", oid = ""] = decode(out.subarray(start, tab)).split(" ");
+    const name = out.subarray(tab + 1, end);
+    if (!isText(name)) {
+      throw new Fail(`${owner} holds ${quoteBytes(name)}, a file name that isn't UTF-8, and patchbook keeps paths in text files under ${PB}, which can't hold it. Nothing was changed.`);
+    }
+    const found = decode(name);
+    entries.push({ rel: path ? found.slice(path.length + 1) : found, kind, mode: normMode(parseInt(mode, 8)), oid });
   }
   return entries;
 }
 
-function readEntries(gd: string, entries: { rel: string; mode: Mode; oid: string }[]): Files {
+/** The paths of every entry in the whole tree, submodules included, which `clone` checks before git checks any of them out. */
+export const treePaths = (gd: string, tree: string, owner: string): string[] => treeItems(gd, tree, "", owner).map((e) => e.rel);
+
+// Submodules are not copied.
+const treeEntries = (gd: string, tree: string, path: string, owner: string): TreeEntry[] => treeItems(gd, tree, path, owner).filter((e) => e.kind === "blob");
+
+function readEntries(gd: string, entries: TreeEntry[]): Files {
   const blobs = readBlobs(gd, entries.map((e) => e.oid));
   return new Map(entries.map(({ rel, mode, oid }) => [rel, { data: blobs.get(oid)!, mode }]));
 }
 
-export function treeFiles(gd: string, tree: string, path: string): Files {
-  return readEntries(gd, treeEntries(gd, tree, path));
+export function treeFiles(gd: string, tree: string, path: string, owner: string): Files {
+  return readEntries(gd, treeEntries(gd, tree, path, owner));
 }
 
 class TreeBlob {
@@ -453,8 +465,8 @@ class TreeBlob {
 }
 
 /** Like `treeFiles`, but reads bytes on demand and keeps git's ids, when they are the SHA-1 `blobOid` gives. */
-export function treeBlobs(gd: string, tree: string, path: string): Files {
-  const entries = treeEntries(gd, tree, path);
+export function treeBlobs(gd: string, tree: string, path: string, owner: string): Files {
+  const entries = treeEntries(gd, tree, path, owner);
   if (entries.some((e) => e.oid.length !== 40)) return readEntries(gd, entries);
   return new Map(entries.map(({ rel, mode, oid }) => [rel, new TreeBlob(gd, oid, mode)]));
 }

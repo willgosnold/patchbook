@@ -367,9 +367,9 @@ export function refuseExportedGit(name: string, dest: string, files: Iterable<st
   refuseGit(name, files, `so it can't be exported into ${dest}.`);
 }
 
-/** Refuses a staged path of upstream `u` that holds a name git reads as `.git`: the build would write a repo config the upstream controls into the user's tree. */
-function refuseBuiltGit(u: Upstream, staged: string): void {
-  refuseGit(u.name, [u.mount ? staged.slice(u.mount.length + 1) : staged], "so a build would put a git repo of its own in your tree.");
+/** Refuses a path of upstream `name` that holds a name git reads as `.git`: the build would write a repo config the upstream controls into the user's tree. */
+export function refuseBuiltGit(name: string, paths: Iterable<string>): void {
+  refuseGit(name, paths, "so a build would put a git repo of its own in your tree.");
 }
 
 /** patchbook reads and writes through whatever sits at these paths, so a link takes that out of the repo, or to another part of
@@ -735,7 +735,7 @@ export class Book {
         if (noted) leftOut.set(vendored, (leftOut.get(vendored) ?? new Set()).add(p));
       }
       else if (!this.isPatchbook(p)) {
-        if (noted) refuseBuiltGit(u, p);
+        if (noted) refuseBuiltGit(u.name, [u.mount ? p.slice(u.mount.length + 1) : p]);
         kept.set(p, f);
       }
     }
@@ -819,7 +819,7 @@ export class Book {
   stagedOutput(): Map<string, File> {
     const root = this.outputRoot();
     const tree = git(["write-tree"], { cwd: this.root });
-    const files = treeBlobs(this.root, tree, root !== this.root ? relative(this.root, root) : "");
+    const files = treeBlobs(this.root, tree, root !== this.root ? relative(this.root, root) : "", "the index");
     return new Map(Array.from(files).filter(([p]) => !this.isReserved(p)));
   }
 

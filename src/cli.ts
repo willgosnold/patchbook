@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { cmdBuild, cmdScaffold, cmdStatus, writeBuildLock } from "./assemble.ts";
 import { cmdBlocks } from "./blocks.ts";
-import { Book, keepAttributes, noticeLeftOut, PB, refuseFoldedUpstream, refuseNestedGit } from "./book.ts";
+import { Book, keepAttributes, noticeLeftOut, PB, refuseBuiltGit, refuseClimbingPaths, refuseFoldedUpstream, refuseNestedGit } from "./book.ts";
 import { cmdShow } from "./changes.ts";
 import { cmdHook, commitAdvice, installHook, installHookOrWarn, keepGitHook } from "./githook.ts";
 import { arg, command, flag, option, parseArgv, type Program } from "./lib/args.ts";
@@ -17,7 +17,7 @@ import { cmdIntent, cmdRecord } from "./record.ts";
 import { checkUpstreamRemote, notThisRepo } from "./remote.ts";
 import { cmdConfig } from "./settings.ts";
 import { cmdSkill, folderFail, installSkill, recordSkill, SCHEDULE, leftBehindSkill } from "./skill.ts";
-import { absoluteRemote, defaultName, cmdUpstream, type Upstream, upstreamFolder } from "./store.ts";
+import { absoluteRemote, defaultName, cmdUpstream, treePaths, type Upstream, upstreamFolder } from "./store.ts";
 import { cmdCheck, cmdSync, release, syncUpstream } from "./sync.ts";
 import { Undo } from "./undo.ts";
 
@@ -55,21 +55,29 @@ async function cmdClone(args: { url: string; dir: string | null; branch: string 
   refuseCredentials(args.url);
   const dest = resolve(args.dir || basename(args.url.replace(/\/+$/, "")).replace(/\.git$/, ""));
   if (exists(dest)) throw new Fail(`${dest} already exists`);
-  const clone = ["clone", "--quiet", "--origin", "upstream", ...(args.branch ? ["--branch", args.branch] : [])];
-  git([...clone, "--end-of-options", args.url, dest], { cwd: dirname(dest) });
-  const branch = git(["branch", "--show-current"], { cwd: dest });
-  const commit = git(["rev-parse", "HEAD"], { cwd: dest });
+  const made = !lexists(dest); // a dangling link there is the user's, and git refuses it
+  const name = defaultName(args.url, "");
+  let branch: string;
+  let commit: string;
+  let text: string;
   try {
-    refuseFoldedUpstream(git(["ls-tree", "-r", "-z", "--name-only", "HEAD"], { cwd: dest }).split("\0"));
+    const clone = ["clone", "--quiet", "--no-checkout", "--origin", "upstream", ...(args.branch ? ["--branch", args.branch] : [])];
+    git([...clone, "--end-of-options", args.url, dest], { cwd: dirname(dest) });
+    branch = git(["branch", "--show-current"], { cwd: dest });
+    commit = git(["rev-parse", "HEAD"], { cwd: dest });
+    text = configText("fork", upstreamToml(name, args.url, "", branch, ""));
+    await Book.fromText(dest, text);
+    const paths = treePaths(dest, commit, `upstream ${name}`);
+    refuseClimbingPaths(name, paths);
+    refuseBuiltGit(name, paths);
+    refuseFoldedUpstream(paths);
+    git(["checkout", "--quiet", "--force", "HEAD", "--"], { cwd: dest });
   } catch (e) {
-    rmSync(dest, { recursive: true, force: true });
+    if (made) rmSync(dest, { recursive: true, force: true });
     throw e;
   }
   const inherited = lexists(join(dest, PB));
   if (inherited) rmSync(join(dest, PB), { recursive: true, force: true });
-  const name = defaultName(args.url, "");
-  const text = configText("fork", upstreamToml(name, args.url, "", branch, ""));
-  await Book.fromText(dest, text);
   writeConfig(dest, text);
   const book = await Book.open(dest);
   book.writeLock(name, commit, git(["rev-parse", "HEAD^{tree}"], { cwd: dest }));
