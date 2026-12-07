@@ -600,6 +600,24 @@ describe("ForkTest", () => {
     expect(report.upstream).toEqual(["changed app.txt"]);
   });
 
+  forkTest("a move only into a vendored copy is not a move for check, and sync still pins it", (t) => {
+    const extra = new Repo(join(t.tmp, "extra"));
+    extra.write("x.md", "extra\n");
+    extra.commit("extra");
+    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.fork.path });
+    t.fork.commit("track");
+    t.up.write("vendor/extra/b.md", "b\n");
+    const head = t.up.commit("ship b into the vendored copy");
+    const notice = "patchbook: left 1 upstream file out of the build because they would land in a vendored copy: vendor/extra (1).\n";
+    const checked = t.pb(["check"], { cwd: t.fork.path });
+    expect(checked.stderr).toBe(notice);
+    expect(JSON.parse(checked.stdout).moved).toBe(false);
+    expect(checkedUpstream(checked.stdout, "upstream")).toEqual({ name: "upstream", pinned: lockPin(read(join(t.fork.path, ".patchbook/upstream.lock")), "upstream").commit, head, moved: false, files: [] });
+    expect(t.pb(["sync", "upstream"], { cwd: t.fork.path }).stderr).toBe(notice);
+    expect(lockPin(read(join(t.fork.path, ".patchbook/upstream.lock")), "upstream").commit).toBe(head);
+    expect(reportOf(t.fork.path).upstream).toEqual([]);
+  });
+
   forkTest("clone keeps the history of the repo and pins the upstream", (t) => {
     const log = sh(["git", "log", "--oneline"], { cwd: t.fork.path }).stdout;
     expect(log).toContain("start");
