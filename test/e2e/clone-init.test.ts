@@ -328,7 +328,7 @@ describe("a folded folder inside the upstream folder a fork follows", () => {
       up.commit("folded");
       sh(["git", "pull", "-q", "--no-rebase", "origin", "main"], { cwd: mine.path });
       const refused = t.pb(["init", "--upstream", up.path, "--path", "sub"], { cwd: mine.path, code: 1 });
-      expect(refused.stderr).toContain("upstream has sub/.PATCHBOOK/x.md, which this fork builds at .PATCHBOOK/x.md");
+      expect(refused.stderr).toContain('upstream has "sub/.PATCHBOOK/x.md", which this fork builds at ".PATCHBOOK/x.md"');
       expect(refused.stderr).toContain(cantFork);
     } finally {
       t.cleanup();
@@ -345,7 +345,7 @@ describe("a folded folder inside the upstream folder a fork follows", () => {
       up.commit("folded");
       for (const args of [["sync"], ["check"]]) {
         const refused = t.pb(args, { cwd: mine.path, code: 1 });
-        expect(refused.stderr).toContain("upstream has sub/.PATCHBOOK/x.md, which this fork builds at .PATCHBOOK/x.md");
+        expect(refused.stderr).toContain('upstream has "sub/.PATCHBOOK/x.md", which this fork builds at ".PATCHBOOK/x.md"');
       }
     } finally {
       t.cleanup();
@@ -364,7 +364,7 @@ describe("a folded folder inside the upstream folder a fork follows", () => {
       writeFileSync(lock, withPin(read(lock), { name: "sub", commit, tree: sh(["git", "rev-parse", `${commit}:sub`], { cwd: up.path }).stdout.trim() }));
       for (const args of [["check"], ["sync"]]) {
         const refused = t.pb(args, { cwd: mine.path, code: 1 });
-        expect(refused.stderr).toContain("upstream has sub/.PATCHBOOK/x.md, which this fork builds at .PATCHBOOK/x.md");
+        expect(refused.stderr).toContain('upstream has "sub/.PATCHBOOK/x.md", which this fork builds at ".PATCHBOOK/x.md"');
       }
     } finally {
       t.cleanup();
@@ -528,7 +528,7 @@ for (const vendor of [".patchbook.", ".patch\u200cbook", "PATCHB~1"]) {
       repo.commit("start");
       const before = tree(repo.path);
       const init = t.pb(["init", "--upstream", up.path, "--output-to", "out", "--vendor", vendor], { cwd: repo.path, code: 1 });
-      expect(init.stderr).toContain(`the vendored copy of upstream (${vendor}) is inside .patchbook.`);
+      expect(init.stderr).toContain(`the vendored copy of upstream (${JSON.stringify(vendor).replace("\u200c", "\\u200c")}) is inside .patchbook.`);
       expect(tree(repo.path)).toEqual(before);
     } finally {
       t.cleanup();
@@ -545,7 +545,7 @@ for (const path of [".patch\u200cbook/config.toml", "PATCHB~1/config.toml"]) {
       up.write(path, "upstream = true\n");
       up.commit("start");
       const refused = t.pb(["clone", up.path, "fork"], { cwd: t.tmp, code: 1 });
-      expect(refused.stderr).toContain(path);
+      expect(refused.stderr).toContain(`upstream has ${JSON.stringify(path).replace("\u200c", "\\u200c")}, which is .patchbook`);
       expect(refused.stderr).toContain(cantFork);
       expect(existsSync(join(t.tmp, "fork"))).toBe(false);
     } finally {

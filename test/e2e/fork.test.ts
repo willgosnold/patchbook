@@ -63,7 +63,22 @@ describe("ForkTest", () => {
       lib.commit("lib");
       const before = tree(t.fork.path);
       const tracked = t.pb(["track", "lib", lib.path, "--vendor", vendor], { cwd: t.fork.path, code: 1 });
-      expect(tracked.stderr).toContain(`the vendored copy of lib (${vendor}) is inside .patchbook.`);
+      expect(tracked.stderr).toContain(`the vendored copy of lib (${JSON.stringify(vendor).replace("\u200c", "\\u200c")}) is inside .patchbook.`);
+      expect(tree(t.fork.path)).toEqual(before);
+    });
+  }
+
+  for (const [path, then] of [
+    ["docs/one.md", `Name the folder that holds it, "docs", instead.`],
+    ["one.md", "Leave the path out to take the whole upstream instead."],
+  ] as const) {
+    forkTest(`track refuses a --path ${path} that names a file and says to name a folder`, (t) => {
+      const lib = new Repo(join(t.tmp, "lib"));
+      lib.write(path, "one\n");
+      lib.commit("lib");
+      const before = tree(t.fork.path);
+      const tracked = t.pb(["track", "lib", lib.path, "--path", path], { cwd: t.fork.path, code: 1 });
+      expect(tracked.stderr).toBe(`patchbook: upstream lib's path "${path}" is a file, and patchbook takes a folder of an upstream, not one file. ${then} Nothing was changed.\n`);
       expect(tree(t.fork.path)).toEqual(before);
     });
   }
@@ -2153,6 +2168,18 @@ describe("ForkTest", () => {
     const problems = JSON.parse(t.pb(["status", "--json"], { cwd: t.fork.path, code: 1 }).stdout).problems;
     expect(problems.map((p: { problem: string }) => p.problem)).toEqual(["invalid", "invalid", "unrecorded"]);
     expect(tree(t.fork.path)).toEqual(before);
+  });
+
+  forkTest("the hook refuses a .patchbook that is a link and says how to skip it once", (t) => {
+    const outside = join(t.tmp, "outside");
+    renameSync(join(t.fork.path, ".patchbook"), outside);
+    symlinkSync(outside, join(t.fork.path, ".patchbook"));
+    t.fork.write("app.txt", "hand edited\n");
+    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
+    const refused = sh(["git", "commit", "-qm", "edit"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1" }, check: false });
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toBe("patchbook: .patchbook is a link. patchbook reads and writes the patchbook through it, so replace the link with a copy of what it points to, or skip the hook once with PATCHBOOK_HOOK=0.\n");
+    expect(sh(["git", "commit", "-qm", "edit"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "0" }, check: false }).code).toBe(0);
   });
 
   forkTest("status and record refuse linked change entries without writing", (t) => {

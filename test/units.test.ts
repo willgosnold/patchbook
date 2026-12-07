@@ -2271,12 +2271,12 @@ describe("refuseFoldedUpstream", () => {
   ])(
     "refuses an upstream that holds %p",
     (path) => {
-      expect(() => refuseFoldedUpstream(["app.txt", path])).toThrow(`upstream has ${path}, which is .patchbook on macOS and Windows.`);
+      expect(() => refuseFoldedUpstream(["app.txt", path])).toThrow(`upstream has ${quote(path)}, which is .patchbook on macOS and Windows.`);
     },
   );
 
   test("names the upstream path when the fork follows a folder of upstream", () => {
-    expect(() => refuseFoldedUpstream(["app.txt", ".PATCHBOOK/x"], "sub")).toThrow("upstream has sub/.PATCHBOOK/x, which this fork builds at .PATCHBOOK/x, and that is .patchbook on macOS and Windows.");
+    expect(() => refuseFoldedUpstream(["app.txt", ".PATCHBOOK/x"], "sub")).toThrow('upstream has "sub/.PATCHBOOK/x", which this fork builds at ".PATCHBOOK/x", and that is .patchbook on macOS and Windows.');
   });
 
   test.each([".patchbook/config.toml", ".patchbookx/a", ".patchbook.x/a", "x/.PATCHBOOK/a", "patchbook/a", ".patchbook-notes/a", "patchb~5/a", "patchb~/a", "x/PATCHB~1/a", ".patch\u200cbook\ufffd/a"])("takes an upstream that holds %p", (path) => {
