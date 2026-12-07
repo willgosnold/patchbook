@@ -407,7 +407,7 @@ export class Upstream {
   private unlikePin(files: Files, pinTree: string): { added: string[]; edited: boolean } {
     const read = (gd: string) => {
       try {
-        return treeBlobs(gd, pinTree, "");
+        return treeBlobs(gd, pinTree, "", `upstream ${this.name}`);
       } catch (e) {
         if (e instanceof Fail) return null;
         throw e;
