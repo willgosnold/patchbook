@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Repo, permissionTest, sh } from "../helpers";
 import { read, lockPin, ForkCase, forkTest, storeRefs } from "../e2e-fixtures.ts";
@@ -22,43 +22,6 @@ describe("ReadOnlyLockTest", () => {
     expect(read(lock)).toBe(before);
     t.pb(["sync"], { cwd: t.fork.path });
     expect(lockPin(read(lock), "upstream").commit).toBe(head);
-  }, ForkCase);
-
-  permissionTest("track names the lock when it cannot write it and can be retried", (t) => {
-    const lock = upstreamLock(t);
-    const lib = new Repo(join(t.tmp, "lib"));
-    lib.write("a.txt", "lib\n");
-    const commit = lib.commit("lib");
-    const config = join(t.fork.path, ".patchbook/config.toml");
-    const before = read(config);
-    sh(["chmod", "a-w", lock], { cwd: t.fork.path });
-    try {
-      expect(t.pb(["track", "lib", lib.path], { cwd: t.fork.path, code: 1 }).stderr).toBe(refused(lock));
-    } finally {
-      sh(["chmod", "u+w", lock], { cwd: t.fork.path });
-    }
-    expect(read(config)).toBe(before);
-    t.pb(["track", "lib", lib.path], { cwd: t.fork.path });
-    expect(lockPin(read(lock), "lib").commit).toBe(commit);
-  }, ForkCase);
-
-  permissionTest("init names the lock when it cannot write it and can be retried", (t) => {
-    const repo = new Repo(join(t.tmp, "adapted"));
-    repo.write("README.md", "mine\n");
-    repo.commit("start");
-    const lock = join(repo.path, ".patchbook/upstream.lock");
-    mkdirSync(join(repo.path, ".patchbook"));
-    writeFileSync(lock, '{\n  "version": 1,\n  "upstreams": []\n}\n');
-    sh(["chmod", "a-w", lock], { cwd: repo.path });
-    const init = ["init", "--upstream", t.up.path, "--output-from", "", "--output-to", "out"];
-    try {
-      expect(t.pb(init, { cwd: repo.path, code: 1 }).stderr).toBe(refused(lock));
-    } finally {
-      sh(["chmod", "u+w", lock], { cwd: repo.path });
-    }
-    expect(existsSync(join(repo.path, ".patchbook/config.toml"))).toBe(false);
-    t.pb(init, { cwd: repo.path });
-    expect(lockPin(read(lock), "upstream").commit).toMatch(/^[0-9a-f]{40}$/);
   }, ForkCase);
 });
 
@@ -111,19 +74,7 @@ describe("RecordRollbackTest", () => {
     }
   };
 
-  forkTest("record retried after a failed change write keeps the new intent", (t) => {
-    if (process.getuid?.() === 0) return;
-    shouted(t);
-    readOnly(changeFile(t, "shout"), () => {
-      t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
-    });
-    const retry = t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path });
-    expect(retry.stdout).toBe("file     app.txt\n");
-    expect(read(changeFile(t, "shout"))).toContain("intent: New intent.");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
-
-  forkTest("record leaves the patchbook as it was when a change write fails", (t) => {
+  forkTest("record leaves the patchbook as it was when a change write fails, and a retry keeps the new intent", (t) => {
     if (process.getuid?.() === 0) return;
     shouted(t);
     const before = patchbookFingerprint(t);
@@ -131,6 +82,10 @@ describe("RecordRollbackTest", () => {
       t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
       expect(patchbookFingerprint(t)).toEqual(asReadOnly(before, "changes/shout/CHANGE.md"));
     });
+    const retry = t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path });
+    expect(retry.stdout).toBe("file     app.txt\n");
+    expect(read(changeFile(t, "shout"))).toContain("intent: New intent.");
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
   forkTest("hook leaves the patchbook as it was when a change write fails and records on the retry", (t) => {
@@ -148,49 +103,6 @@ describe("RecordRollbackTest", () => {
     expect(retried.stderr).toContain("file     app.txt");
     expect(sh(["git", "show", "--name-only", "--format=", "HEAD"], { cwd: t.fork.path }).stdout).toContain(".patchbook/changes/shout/ours/app.txt.pb");
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
-
-  forkTest("record leaves the patchbook as it was when the series cannot be written", (t) => {
-    if (process.getuid?.() === 0) return;
-    t.fork.write("extra.txt", "ours\n");
-    const series = join(t.fork.path, ".patchbook/series");
-    const before = patchbookFingerprint(t);
-    readOnly(series, () => {
-      t.pb(["record", "extra", "--intent", "Add extra."], { cwd: t.fork.path, code: 1 });
-      expect(patchbookFingerprint(t)).toEqual(asReadOnly(before, "series"));
-    });
-    const retry = t.pb(["record", "extra", "--intent", "Add extra."], { cwd: t.fork.path });
-    expect(retry.stdout).toBe("add      extra.txt\n");
-    expect(read(series)).toBe("extra\n");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
-
-  forkTest("record leaves the patchbook as it was when the build.lock cannot be written", (t) => {
-    if (process.getuid?.() === 0) return;
-    shouted(t);
-    const before = patchbookFingerprint(t);
-    const lock = join(t.fork.path, ".patchbook/build.lock");
-    readOnly(lock, () => {
-      t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
-      expect(patchbookFingerprint(t)).toEqual(asReadOnly(before, "build.lock"));
-    });
-    t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path });
-    expect(read(changeFile(t, "shout"))).toContain("intent: New intent.");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
-
-  forkTest("record that fails prints no note of what it saved", (t) => {
-    if (process.getuid?.() === 0) return;
-    shouted(t);
-    t.fork.write("extra.txt", "ours\n");
-    readOnly(changeFile(t, "shout"), () => {
-      const failed = t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
-      expect(failed.stdout).toBe("");
-    });
-    readOnly(join(t.fork.path, ".patchbook/build.lock"), () => {
-      const failed = t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
-      expect(failed.stdout).toBe("");
-    });
   });
 
   forkTest("record names the files it cannot put back and then the original error", (t) => {

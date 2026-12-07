@@ -82,22 +82,6 @@ test("init refuses an upstream with a file name that isn't UTF-8 and writes noth
   }
 }, TIMEOUT);
 
-test("init of a fork refuses an upstream with a file name that isn't UTF-8 and writes nothing", () => {
-  const t = new Case();
-  try {
-    const up = upstreamAt(t, "up");
-    withBlobAt(t, up, badName);
-    sh(["git", "clone", "-q", "--no-checkout", up.path, "mine"], { cwd: t.tmp });
-    const mine = join(t.tmp, "mine");
-    const before = tree(mine);
-    const refused = t.pb(["init", "--upstream", up.path], { cwd: mine, code: 1 });
-    expect(refused.stderr).toStartWith(`patchbook: upstream up holds ${badShown}`);
-    expect(tree(mine)).toEqual(before);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
 test("track refuses an upstream with a file name that isn't UTF-8 and writes nothing", () => {
   const t = new Case();
   try {

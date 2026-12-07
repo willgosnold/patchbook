@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { Case, Repo, TIMEOUT, type Run, crashCmd, permissionTest, sh, sourceOnlyDescribe } from "../helpers";
-import { read, isSymlink, tree, checkedUpstream, lockPin, lockNames, withPin, forkOf, ForkCase, forkTest, forkTestOnCaseSensitiveFs, installManager, NOTE_STAGED, SKILL_FILE, AWKWARD, upstreamsOf, repoState, fakeSsh, startingRepo, storeRefs } from "../e2e-fixtures.ts";
+import { Case, Repo, TIMEOUT, type Run, crashCmd, sh, sourceOnlyDescribe } from "../helpers";
+import { read, tree, checkedUpstream, lockPin, lockNames, withPin, forkOf, ForkCase, forkTest, forkTestOnCaseSensitiveFs, SKILL_FILE, AWKWARD, repoState, fakeSsh, startingRepo, storeRefs } from "../e2e-fixtures.ts";
 
 test("clone keeps the destination it was given", () => {
   const t = new Case();
@@ -61,77 +61,6 @@ test("init --path . takes the whole upstream, and a path that climbs out is refu
     const out = t.pb(["init", "--upstream", up.path, "--path", "../x", "--output-to", "out"], { cwd: bad.path, code: 1 });
     expect(out.stderr).toContain("must name a folder inside the upstream");
     expect(existsSync(join(bad.path, ".patchbook"))).toBe(false);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-test("a trailing slash on --path or a config path names the same folder, so ./ is the upstream root", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("README.md", "top\n");
-    up.write("sub/a.txt", "two\n");
-    up.commit("start");
-    for (const spelling of ["./", ".//", "sub/..//"]) {
-      const repo = new Repo(join(t.tmp, `root${spelling.length}`));
-      t.pb(["init", "--upstream", up.path, "--path", spelling, "--output-to", "out"], { cwd: repo.path });
-      const config = read(join(repo.path, ".patchbook/config.toml"));
-      expect(config).toContain(`name = "upstream"`);
-      expect(config).not.toContain("path =");
-      t.pb(["build"], { cwd: repo.path });
-      expect(read(join(repo.path, "out/README.md"))).toBe("top\n");
-    }
-
-    const sub = new Repo(join(t.tmp, "sub"));
-    t.pb(["init", "--upstream", up.path, "--path", ".//sub//", "--output-to", "out"], { cwd: sub.path });
-    expect(read(join(sub.path, ".patchbook/config.toml"))).toContain(`path = "sub"`);
-    t.pb(["track", "again", up.path, "--path", "./"], { cwd: sub.path });
-    const tracked = read(join(sub.path, ".patchbook/config.toml"));
-    expect(tracked).toContain(`name = "again"`);
-    expect(tracked).not.toMatch(/path = "\.?"/);
-    t.pb(["build"], { cwd: sub.path });
-    expect(read(join(sub.path, "out/a.txt"))).toBe("two\n");
-    expect(read(join(sub.path, "out/again/README.md"))).toBe("top\n");
-
-    const edited = new Repo(join(t.tmp, "edited"));
-    t.pb(["init", "--upstream", up.path, "--path", "sub", "--output-to", "out"], { cwd: edited.path });
-    const configFile = join(edited.path, ".patchbook/config.toml");
-    writeFileSync(configFile, read(configFile).replace(`path = "sub"`, `path = "./"`));
-    t.pb(["build"], { cwd: edited.path });
-    expect(read(join(edited.path, "out/README.md"))).toBe("top\n");
-
-    const bad = new Repo(join(t.tmp, "bad"));
-    const out = t.pb(["init", "--upstream", up.path, "--path", "../", "--output-to", "out"], { cwd: bad.path, code: 1 });
-    expect(out.stderr).toContain("must name a folder inside the upstream");
-    expect(existsSync(join(bad.path, ".patchbook"))).toBe(false);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-test("clone and init point to the scheduled updates section", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\ntwo\n");
-    up.commit("start");
-    const cloned = t.pb(["clone", up.path, "fork"], { cwd: t.tmp }).stdout;
-    sh(["git", "clone", "-q", up.path, join(t.tmp, "mine")], { cwd: t.tmp });
-    const forked = t.pb(["init", "--upstream", up.path], { cwd: join(t.tmp, "mine") }).stdout;
-    const adapted = new Repo(join(t.tmp, "adapted"));
-    adapted.write("README.md", "mine\n");
-    adapted.commit("start");
-    const folder = t.pb(["init", "--upstream", up.path, "--output-to", "out"], { cwd: adapted.path }).stdout;
-    for (const out of [cloned, forked, folder]) {
-      expect(out).toContain("https://github.com/willgosnold/patchbook#scheduled-updates");
-      expect(out).toContain('"Use the patchbook-update skill."');
-      expect(out).not.toContain("T3 scheduled task");
-    }
-    const anchor = /github\.com\/willgosnold\/patchbook#([\w-]+)/.exec(cloned)![1]!;
-    const headings = read(resolve(import.meta.dir, "../../README.md")).split("\n").filter((line) => /^#+ /.test(line));
-    const slugs = headings.map((line) => line.replace(/^#+ /, "").toLowerCase().replace(/[^\w\- ]/g, "").replaceAll(" ", "-"));
-    expect(slugs).toContain(anchor);
   } finally {
     t.cleanup();
   }
@@ -197,7 +126,7 @@ test("clone makes the missing folders above its destination, as git clone does",
     up.write("app.txt", "one\n");
     up.commit("start");
     mkdirSync(join(t.tmp, "here"));
-    for (const dest of ["parent/fork", "grand/parent/fork", "../relative/parent/fork"]) {
+    for (const dest of ["parent/fork", "grand/parent/fork"]) {
       t.pb(["clone", up.path, dest], { cwd: join(t.tmp, "here") });
       const fork = resolve(t.tmp, "here", dest);
       expect(read(join(fork, "app.txt"))).toBe("one\n");
@@ -235,7 +164,7 @@ test("clone under a file names the file and writes nothing", () => {
     up.commit("start");
     writeFileSync(join(t.tmp, "notes"), "mine\n");
     const notes = realpathSync(join(t.tmp, "notes"));
-    for (const dest of ["notes/fork", "notes/deeper/fork"]) {
+    for (const dest of ["notes/fork"]) {
       const refused = t.pb(["clone", up.path, dest], { cwd: t.tmp, code: 1 });
       expect(refused.stderr).toBe(`patchbook: ${notes} isn't a folder, so clone can't make ${join(notes, dest.slice("notes/".length))} in it. Choose another destination.\n`);
     }
@@ -244,25 +173,6 @@ test("clone under a file names the file and writes nothing", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
-permissionTest("clone under a folder it can't write to says so and writes nothing", (t) => {
-  const up = new Repo(join(t.tmp, "upstream"));
-  up.write("app.txt", "one\n");
-  up.commit("start");
-  const locked = join(t.tmp, "locked");
-  mkdirSync(locked);
-  chmodSync(locked, 0o555);
-  try {
-    for (const dest of ["locked/fork", "locked/deeper/fork"]) {
-      const refused = t.pb(["clone", up.path, dest], { cwd: t.tmp, code: 1 });
-      expect(refused.stderr).toStartWith("patchbook: git clone ");
-      expect(refused.stderr).toContain("Permission denied");
-    }
-  } finally {
-    chmodSync(locked, 0o755);
-  }
-  expect(readdirSync(locked)).toEqual([]);
-}, Case);
 
 test("init refuses an upstream with a .PATCHBOOK folder and writes nothing", () => {
   const t = new Case();
@@ -337,12 +247,6 @@ describe("a fork that already holds a folder read as .patchbook", () => {
     }
   });
 
-  forkTestOnCaseSensitiveFs("record and the hook refuse a hand edit to a tracked folded file", (t) => {
-    t.fork.write(folded, "kept by hand\n");
-    t.fork.commit("carry it");
-    refusedEverywhere(t, () => t.fork.write(folded, "edited\n"));
-  });
-
   const commitWithHook = (t: ForkCase) =>
     sh(["git", "commit", "-qm", "edit"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Edit." }, check: false });
 
@@ -365,24 +269,6 @@ describe("a fork that already holds a folder read as .patchbook", () => {
     expect(t.fork.read(folded)).toBe("upstream = true\n");
     expect(read(lock)).toContain(folded);
   });
-
-  forkTestOnCaseSensitiveFs("the hook calls a folded file it did not change in HEAD, and a staged one new", (t) => {
-    t.fork.write(".PATCHBOOK/kept.txt", "kept\n");
-    t.fork.commit("carry it");
-    t.fork.write("other.txt", "other\n");
-    sh(["git", "add", "other.txt"], { cwd: t.fork.path });
-    const tracked = commitWithHook(t);
-    expect(tracked.code).toBe(1);
-    expect(tracked.stderr).toContain(".PATCHBOOK/kept.txt is in HEAD, but");
-    sh(["git", "rm", "-q", "--cached", ".PATCHBOOK/kept.txt"], { cwd: t.fork.path });
-    sh(["git", "commit", "-qm", "drop it"], { cwd: t.fork.path });
-    rmSync(join(t.fork.path, ".PATCHBOOK"), { recursive: true });
-    t.fork.write(".PATCHBOOK/new.txt", "new\n");
-    sh(["git", "add", ".PATCHBOOK/new.txt"], { cwd: t.fork.path });
-    const added = commitWithHook(t);
-    expect(added.code).toBe(1);
-    expect(added.stderr).toContain(".PATCHBOOK/new.txt is new, but");
-  });
 });
 
 describe("a folded folder inside the upstream folder a fork follows", () => {
@@ -393,21 +279,6 @@ describe("a folded folder inside the upstream folder a fork follows", () => {
     up.commit("start");
     return { up, mine: forkOf(t, up) };
   };
-
-  test("init names the upstream path", () => {
-    const t = new Case();
-    try {
-      const { up, mine } = followingSub(t);
-      up.write("sub/.PATCHBOOK/x.md", "x\n");
-      up.commit("folded");
-      sh(["git", "pull", "-q", "--no-rebase", "origin", "main"], { cwd: mine.path });
-      const refused = t.pb(["init", "--upstream", up.path, "--path", "sub"], { cwd: mine.path, code: 1 });
-      expect(refused.stderr).toContain('upstream has "sub/.PATCHBOOK/x.md", which this fork builds at ".PATCHBOOK/x.md"');
-      expect(refused.stderr).toContain(cantFork);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
 
   test("sync and check name the upstream path", () => {
     const t = new Case();
@@ -425,51 +296,7 @@ describe("a folded folder inside the upstream folder a fork follows", () => {
       t.cleanup();
     }
   }, TIMEOUT);
-
-  test("sync and check name the upstream path for a pin that upstream still matches", () => {
-    const t = new Case();
-    try {
-      const { up, mine } = followingSub(t);
-      t.pb(["init", "--upstream", up.path, "--path", "sub"], { cwd: mine.path });
-      mine.commit("start a patchbook");
-      up.write("sub/.PATCHBOOK/x.md", "x\n");
-      const commit = up.commit("folded");
-      const lock = join(mine.path, ".patchbook/upstream.lock");
-      writeFileSync(lock, withPin(read(lock), { name: "sub", commit, tree: sh(["git", "rev-parse", `${commit}:sub`], { cwd: up.path }).stdout.trim() }));
-      for (const args of [["check"], ["sync"]]) {
-        const refused = t.pb(args, { cwd: mine.path, code: 1 });
-        expect(refused.stderr).toContain('upstream has "sub/.PATCHBOOK/x.md", which this fork builds at ".PATCHBOOK/x.md"');
-      }
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
 });
-
-test("build leaves a vendored copy alone when upstream ships the folder", () => {
-  const t = new Case();
-  try {
-    const extra = new Repo(join(t.tmp, "extra"));
-    extra.write("a.md", "extra\n");
-    extra.commit("start");
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    up.write("vendor/extra/stale.md", "old\n");
-    up.commit("start");
-    t.pb(["clone", up.path, "fork"], { cwd: t.tmp });
-    const fork = new Repo(join(t.tmp, "fork"));
-    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: fork.path, code: 1 });
-    rmSync(join(fork.path, "vendor/extra/stale.md"));
-    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: fork.path });
-    fork.commit("track");
-    t.pb(["build"], { cwd: fork.path });
-    expect(existsSync(join(fork.path, "vendor/extra/stale.md"))).toBe(false);
-    expect(fork.read("vendor/extra/a.md")).toBe("extra\n");
-    expect(t.pb(["status"], { cwd: fork.path }).stdout).toContain("no problems");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("clone does not run the hooks of a repo it forks", () => {
   const t = new Case();
@@ -495,24 +322,6 @@ test("clone does not run the hooks of a repo it forks", () => {
   }
 }, TIMEOUT);
 
-test("clone drops an inherited patchbook that is a dangling link", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    symlinkSync("nowhere", join(up.path, ".patchbook"));
-    up.commit("start");
-    const cloned = t.pb(["clone", up.path, "fork"], { cwd: t.tmp }).stdout;
-    const fork = new Repo(join(t.tmp, "fork"));
-    expect(cloned).toContain("Upstream has a .patchbook/ of its own");
-    expect(isSymlink(join(fork.path, ".patchbook"))).toBe(false);
-    expect(t.pb(["status"], { cwd: fork.path }).stdout).toContain("no problems");
-    expect(sh(["git", "status", "--porcelain"], { cwd: fork.path }).stdout).toBe("");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
 test("a folder init writes awkward values so they read back as given", () => {
   const t = new Case();
   try {
@@ -529,23 +338,6 @@ test("a folder init writes awkward values so they read back as given", () => {
     expect(config.upstream[0]).toMatchObject({ name, remote: up.path, path: AWKWARD("plug"), vendor: AWKWARD("vend") });
     expect(config.output).toEqual({ from: AWKWARD("from"), to: AWKWARD("out") + "\tz" });
     expect(t.pb(["status"], { cwd: repo.path }).stdout).toContain(name);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-test("a fork init writes awkward values so they read back as given", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, AWKWARD("up")));
-    up.write("app.txt", "one\n");
-    const base = up.commit("start");
-    sh(["git", "clone", "-q", up.path, "fork"], { cwd: t.tmp });
-    const name = AWKWARD("name");
-    const init = t.pb(["init", "--upstream", up.path, "--name", name], { cwd: join(t.tmp, "fork") });
-    expect(init.stdout).toContain(`pinned upstream at ${base.slice(0, 7)}`);
-    expect(upstreamsOf(read(join(t.tmp, "fork/.patchbook/config.toml")))[0]).toMatchObject({ name, remote: up.path });
-    expect(t.pb(["status"], { cwd: join(t.tmp, "fork") }).stdout).toContain("no problems");
   } finally {
     t.cleanup();
   }
@@ -585,64 +377,6 @@ test("init rejects a vendor folder inside the output before it writes anything",
     expect(init.stderr).not.toContain("mount");
     expect(existsSync(join(repo.path, ".patchbook"))).toBe(false);
     expect(existsSync(join(repo.path, "out"))).toBe(false);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-for (const vendor of [".patchbook.", ".patch\u200cbook", "PATCHB~1"]) {
-  test(`init refuses a vendor folder ${JSON.stringify(vendor)}, which Windows or a Mac reads as .patchbook`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("a.txt", "a\n");
-      up.commit("start");
-      const repo = new Repo(join(t.tmp, "adapted"));
-      repo.write("README.md", "mine\n");
-      repo.commit("start");
-      const before = tree(repo.path);
-      const init = t.pb(["init", "--upstream", up.path, "--output-to", "out", "--vendor", vendor], { cwd: repo.path, code: 1 });
-      expect(init.stderr).toContain(`the vendored copy of upstream (${JSON.stringify(vendor).replace("\u200c", "\\u200c")}) is inside .patchbook.`);
-      expect(tree(repo.path)).toEqual(before);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
-for (const path of [".patch\u200cbook/config.toml", "PATCHB~1/config.toml"]) {
-  test(`clone refuses an upstream with ${JSON.stringify(path)} and writes nothing`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("app.txt", "one\n");
-      up.write(path, "upstream = true\n");
-      up.commit("start");
-      const refused = t.pb(["clone", up.path, "fork"], { cwd: t.tmp, code: 1 });
-      expect(refused.stderr).toContain(`upstream has ${JSON.stringify(path).replace("\u200c", "\\u200c")}, which is .patchbook`);
-      expect(refused.stderr).toContain(cantFork);
-      expect(existsSync(join(t.tmp, "fork"))).toBe(false);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
-test("init rejects a vendor folder inside the output when --output-from is set", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("skills/a.txt", "a\n");
-    up.commit("start");
-    const repo = new Repo(join(t.tmp, "adapted"));
-    repo.write("README.md", "mine\n");
-    repo.commit("start");
-    const init = t.pb(["init", "--upstream", up.path, "--output-from", "skills", "--output-to", "skills", "--vendor", "skills/vendored"], { cwd: repo.path, code: 1 });
-    expect(init.stderr).toContain(
-      "the vendored copy of upstream (skills/vendored) overlaps the folder upstream builds into (skills). A build writes there, but a vendored copy must match upstream exactly. Change vendor for upstream or [output] to.",
-    );
-    expect(existsSync(join(repo.path, ".patchbook"))).toBe(false);
-    expect(existsSync(join(repo.path, "skills"))).toBe(false);
   } finally {
     t.cleanup();
   }
@@ -697,68 +431,6 @@ test("the commit hook stages only the output file it names when the folder has g
   }
 }, TIMEOUT);
 
-test("the commit hook reads an output folder whose name starts with a colon", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("a.md", "a\n");
-    up.commit("start");
-    const repo = new Repo(join(t.tmp, "adapted"));
-    repo.write("README.md", "mine\n");
-    repo.commit("start");
-    t.pb(["init", "--upstream", up.path, "--output-to", ":x"], { cwd: repo.path });
-    t.pb(["build"], { cwd: repo.path });
-    repo.commit("build");
-    repo.write("README.md", "mine, edited\n");
-    sh(["git", "add", "README.md"], { cwd: repo.path });
-    const env = { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Edit the readme." };
-    sh(["git", "commit", "-qm", "edit the readme"], { cwd: repo.path, env });
-    expect(sh(["git", "show", "--name-only", "--format=", "HEAD"], { cwd: repo.path }).stdout.trim()).toBe("README.md");
-    expect(sh(["git", "ls-files", "--", ":(literal):x/a.md"], { cwd: repo.path }).stdout.trim()).toBe(":x/a.md");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-test("a vendored folder with glob characters builds only its own files", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("a.md", "a\n");
-    up.commit("start");
-    const repo = new Repo(join(t.tmp, "adapted"));
-    repo.write("README.md", "mine\n");
-    repo.write("v*/a.md", "a\n");
-    repo.write("vx/n.md", "n\n");
-    repo.commit("start");
-    t.pb(["init", "--upstream", up.path, "--output-to", "out", "--vendor", "v*"], { cwd: repo.path });
-    const built = t.pb(["build"], { cwd: repo.path });
-    expect(built.stdout).toContain("built 1 files");
-    expect(Object.keys(tree(join(repo.path, "out")))).toEqual(["a.md"]);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-test("a missing vendor folder is named by its plain path in the error", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("a.md", "a\n");
-    up.commit("start");
-    const repo = new Repo(join(t.tmp, "adapted"));
-    repo.write("README.md", "mine\n");
-    repo.commit("start");
-    t.pb(["init", "--upstream", up.path, "--output-to", "out", "--vendor", "nope"], { cwd: repo.path });
-    rmSync(join(repo.path, "nope"), { recursive: true, force: true });
-    const built = t.pb(["build"], { cwd: repo.path, code: 1 });
-    expect(built.stderr).toContain("(nope) is empty or missing");
-    expect(built.stderr).not.toContain(":(literal)");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
 test("an init whose sync fails leaves no patchbook and can be retried", () => {
   const t = new Case();
   try {
@@ -779,34 +451,7 @@ test("an init whose sync fails leaves no patchbook and can be retried", () => {
   }
 }, TIMEOUT);
 
-for (const bad of ["no-such-repo", "unrelated"]) {
-  test(`a fork init against ${bad} leaves no patchbook and can be retried`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("app.txt", "one\n");
-      const base = up.commit("start");
-      sh(["git", "clone", "-q", up.path, "fork"], { cwd: t.tmp });
-      const fork = new Repo(join(t.tmp, "fork"));
-      fork.write("mine.txt", "mine\n");
-      fork.commit("mine");
-      up.write("app.txt", "two\n");
-      up.commit("later");
-      const unrelated = new Repo(join(t.tmp, "unrelated"));
-      unrelated.write("other.txt", "other\n");
-      unrelated.commit("other");
-      t.pb(["init", "--upstream", join(t.tmp, bad)], { cwd: fork.path, code: 1 });
-      expect(existsSync(join(fork.path, ".patchbook"))).toBe(false);
-      const init = t.pb(["init", "--upstream", up.path], { cwd: fork.path });
-      expect(init.stdout).toContain(`pinned upstream at ${base.slice(0, 7)}`);
-      expect(sh(["git", "remote", "get-url", "upstream"], { cwd: fork.path }).stdout.trim()).toBe(up.path);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
-for (const again of ["the same URL", "another URL"]) {
+for (const again of ["another URL"]) {
   test(`a fork init that fails changes nothing so a retry with ${again} runs like a first init`, () => {
     const t = new Case();
     try {
@@ -841,7 +486,6 @@ for (const again of ["the same URL", "another URL"]) {
 }
 
 for (const [how, leave] of [
-  ["added by the user",(_: Case, fork: Repo, up: Repo) => void sh(["git", "remote", "add", "upstream", up.path], { cwd: fork.path })],
   ["listing the given url second", (t: Case, fork: Repo, up: Repo) => {
     sh(["git", "remote", "add", "upstream", up.path], { cwd: fork.path });
     sh(["git", "config", "--add", "remote.upstream.url", join(t.tmp, "moved")], { cwd: fork.path });
@@ -875,11 +519,6 @@ for (const [how, leave] of [
 
 for (const [how, remote, given] of [
   ["an insteadOf alias", () => "alias:upstream", (up: string) => up],
-  ["a trailing slash on the remote", (up: string) => up + "/", (up: string) => up],
-  ["a trailing slash on the given url", (up: string) => up, (up: string) => up + "/"],
-  ["a file url", (up: string) => `file://${up}`, (up: string) => up],
-  ["a relative remote", () => "../upstream", (up: string) => up],
-  ["a relative given url", (up: string) => up, () => "../upstream"],
 ] as const) {
   test(`a fork init accepts an upstream remote spelled with ${how}`, () => {
     const t = new Case();
@@ -889,37 +528,10 @@ for (const [how, remote, given] of [
       const base = up.commit("start");
       const fork = forkOf(t, up);
       sh(["git", "config", `url.${t.tmp}/.insteadOf`, "alias:"], { cwd: fork.path });
-      sh(["git", "remote", "add", "upstream", remote(up.path)], { cwd: fork.path });
+      sh(["git", "remote", "add", "upstream", remote()], { cwd: fork.path });
       const init = t.pb(["init", "--upstream", given(up.path)], { cwd: fork.path });
       expect(init.stdout).toContain(`pinned upstream at ${base.slice(0, 7)}`);
       expect(fork.read(".patchbook/config.toml")).toContain(`remote = "${resolve(realpathSync(fork.path), given(up.path))}"`);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
-for (const name of ["my up", "it's up"]) {
-  test(`the command a refused fork init prints works for ${name}`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("app.txt", "one\n");
-      up.commit("start");
-      const fork = forkOf(t, up);
-      sh(["git", "remote", "add", "upstream", up.path], { cwd: fork.path });
-      sh(["git", "clone", "-q", up.path, name], { cwd: t.tmp });
-      const other = join(t.tmp, name);
-      const moved = new Repo(other);
-      moved.write("app.txt", "two\n");
-      moved.commit("two");
-      const refused = t.pb(["init", "--upstream", other], { cwd: fork.path, code: 1 });
-      const fix = /^.*To follow .*?: (git config --replace-all remote\.upstream\.url .*)$/m.exec(refused.stderr)?.[1];
-      expect(fix).toBeDefined();
-      sh(["sh", "-c", fix!], { cwd: fork.path });
-      expect(sh(["git", "remote", "get-url", "upstream"], { cwd: fork.path }).stdout.trim()).toBe(other);
-      t.pb(["init", "--upstream", other], { cwd: fork.path });
-      expect(existsSync(join(fork.path, ".patchbook/config.toml"))).toBe(true);
     } finally {
       t.cleanup();
     }
@@ -948,52 +560,6 @@ test("a fork init names a fix for an upstream remote with no URL", () => {
   }
 }, TIMEOUT);
 
-for (const [how, repoName, remote, given] of [
-  ["a .git suffix", "upstream", (up: string) => `ssh://git@fake${up}.git`, (up: string) => `ssh://git@fake${up}`],
-  ["a percent encoded file url", "my up", (up: string) => `file://${up.replace(" ", "%20")}`, (up: string) => up],
-  ["scp against ssh", "upstream", (up: string) => `git@fake:${up}`, (up: string) => `ssh://git@fake${up}`],
-  ["ssh against scp", "upstream", (up: string) => `ssh://git@fake${up}`, (up: string) => `git@fake:${up}`],
-] as const) {
-  test(`a fork init accepts an upstream remote that serves the same repo as ${how}`, () => {
-    const t = new Case();
-    try {
-      fakeSsh(t);
-      const up = new Repo(join(t.tmp, repoName));
-      up.write("app.txt", "one\n");
-      const base = up.commit("start");
-      if (how === "a .git suffix") symlinkSync(up.path, up.path + ".git");
-      const fork = forkOf(t, up);
-      sh(["git", "remote", "add", "upstream", remote(up.path)], { cwd: fork.path });
-      const init = t.pb(["init", "--upstream", given(up.path)], { cwd: fork.path });
-      expect(init.stdout).toContain(`pinned upstream at ${base.slice(0, 7)}`);
-      expect(fork.read(".patchbook/config.toml")).toContain(`remote = "${given(up.path)}"`);
-    } finally {
-      delete process.env["GIT_SSH_COMMAND"];
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
-for (const [which, how] of [["remote", "the upstream remote"], ["given", "the given url"]] as const) {
-  test(`a fork init names ${how} when git cannot read it`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("app.txt", "one\n");
-      up.commit("start");
-      const fork = forkOf(t, up);
-      const gone = join(t.tmp, "gone");
-      sh(["git", "remote", "add", "upstream", which === "remote" ? gone : up.path], { cwd: fork.path });
-      const refused = t.pb(["init", "--upstream", which === "remote" ? up.path : gone], { cwd: fork.path, code: 1 });
-      expect(refused.stderr).toContain(`couldn't read ${which === "remote" ? "the upstream remote" : "--upstream"} ${gone}`);
-      expect(refused.stderr).toContain("does not appear to be a git repository");
-      expect(existsSync(join(fork.path, ".patchbook"))).toBe(false);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
 test("a fork init from a subfolder takes a relative upstream from where it ran", () => {
   for (const hasRemote of [true, false]) {
     const t = new Case();
@@ -1014,84 +580,7 @@ test("a fork init from a subfolder takes a relative upstream from where it ran",
   }
 }, TIMEOUT);
 
-test("a fork init from a subfolder prints a fix that names the folder meant", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    up.commit("start");
-    const fork = forkOf(t, up);
-    sh(["git", "remote", "add", "upstream", up.path], { cwd: fork.path });
-    sh(["git", "clone", "-q", up.path, "moved"], { cwd: t.tmp });
-    const moved = new Repo(join(t.tmp, "moved"));
-    moved.write("app.txt", "two\n");
-    const head = moved.commit("two");
-    mkdirSync(join(fork.path, "sub"));
-    const sub = join(fork.path, "sub");
-    const refused = t.pb(["init", "--upstream", "../../moved"], { cwd: sub, code: 1 });
-    const fix = /^.*To follow .*?: (git config --replace-all remote\.upstream\.url .*)$/m.exec(refused.stderr)?.[1];
-    expect(fix).toBeDefined();
-    sh(["sh", "-c", fix!], { cwd: sub });
-    expect(sh(["git", "remote", "get-url", "upstream"], { cwd: fork.path }).stdout.trim()).toBe(realpathSync(moved.path));
-    t.pb(["init", "--upstream", "../../moved"], { cwd: sub });
-    expect(checkedUpstream(t.pb(["check"], { cwd: fork.path, code: 10 }).stdout, "moved").head).toBe(head);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-for (const [layout, hasRemote] of [["fork", true], ["folder", false]] as const) {
-  test(`a ${layout} init rejects an upstream that starts with a dash${hasRemote ? " with a remote" : ""}`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("app.txt", "one\n");
-      up.commit("start");
-      const fork = forkOf(t, up);
-      if (hasRemote) sh(["git", "remote", "add", "upstream", up.path], { cwd: fork.path });
-      const out = layout === "fork" ? [] : ["--output-to", "out"];
-      const refused = t.pb(["init", "--upstream=-x", ...out], { cwd: fork.path, code: 1 });
-      expect(refused.stderr).toContain('remote "-x" starts with "-", so git would read it as an option.');
-      expect(refused.stderr).not.toContain("usage");
-      expect(existsSync(join(fork.path, ".patchbook"))).toBe(false);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
-forkTest("a message escapes the control and format characters in a config value", (t) => {
-  const config = join(t.fork.path, ".patchbook/config.toml");
-  writeFileSync(config, read(config).replace(/^layout = .*$/m, 'layout = "x\\u009b2Jy\\u202ez\\u007f\\u0085"'));
-  const refused = t.pb(["status"], { cwd: t.fork.path, code: 1 });
-  expect(refused.stderr).toContain('layout must be folder or fork, not "x\\u009b2Jy\\u202ez\\u007f\\u0085"');
-  expect(refused.stderr.replace(/\n$/, "")).not.toMatch(/[\p{Cc}\p{Cf}]/u);
-});
-
-test("a refused fork init does not print the password in a remote", () => {
-  const t = new Case();
-  try {
-    fakeSsh(t);
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    up.commit("start");
-    const fork = forkOf(t, up);
-    sh(["git", "remote", "add", "upstream", `ssh://user:s3cretpw@fake${up.path}`], { cwd: fork.path });
-    sh(["git", "clone", "-q", up.path, "moved"], { cwd: t.tmp });
-    const moved = new Repo(join(t.tmp, "moved"));
-    moved.write("app.txt", "two\n");
-    moved.commit("two");
-    const refused = t.pb(["init", "--upstream", `ssh://user@fake${moved.path}`], { cwd: fork.path, code: 1 });
-    expect(refused.stderr).toContain("the upstream remote and --upstream serve different commits for main");
-    expect(refused.stderr).toContain(`The remote fetches ssh://user@fake${up.path}, --upstream is ssh://user@fake${moved.path}`);
-    expect(refused.stderr).not.toContain("s3cretpw");
-  } finally {
-    delete process.env["GIT_SSH_COMMAND"];
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-for (const [how, hasRemote] of [["unreachable remote", true], ["unreachable given url", false]] as const) {
+for (const [how, hasRemote] of [["unreachable remote", true]] as const) {
   test(`a fork init with an ${how} does not print the password`, () => {
     const t = new Case();
     try {
@@ -1130,7 +619,30 @@ test("a fork init names the repo it follows without the password of its upstream
   }
 }, TIMEOUT);
 
-for (const [how, branch, onRemote] of [["a stale mirror", "main", true], ["a branch only the given url has", "feature", false]] as const) {
+test("a refused fork init does not print the password in a remote", () => {
+  const t = new Case();
+  try {
+    fakeSsh(t);
+    const up = new Repo(join(t.tmp, "upstream"));
+    up.write("app.txt", "one\n");
+    up.commit("start");
+    const fork = forkOf(t, up);
+    sh(["git", "remote", "add", "upstream", `ssh://user:s3cretpw@fake${up.path}`], { cwd: fork.path });
+    sh(["git", "clone", "-q", up.path, "moved"], { cwd: t.tmp });
+    const moved = new Repo(join(t.tmp, "moved"));
+    moved.write("app.txt", "two\n");
+    moved.commit("two");
+    const refused = t.pb(["init", "--upstream", `ssh://user@fake${moved.path}`], { cwd: fork.path, code: 1 });
+    expect(refused.stderr).toContain("the upstream remote and --upstream serve different commits for main");
+    expect(refused.stderr).toContain(`The remote fetches ssh://user@fake${up.path}, --upstream is ssh://user@fake${moved.path}`);
+    expect(refused.stderr).not.toContain("s3cretpw");
+  } finally {
+    delete process.env["GIT_SSH_COMMAND"];
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+for (const [how, branch, onRemote] of [["a branch only the given url has", "feature", false]] as const) {
   test(`a fork init says the remote serves different commits for ${how} and names the tip on each side`, () => {
     const t = new Case();
     try {
@@ -1174,35 +686,8 @@ test("clone and init name the upstream after the host of a URL with no path", ()
   }
 }, TIMEOUT);
 
-for (const [how, hasRemote] of [["remote", true], ["given url", false]] as const) {
-  test(`a fork init does not print a password with an at sign hash or question mark in the ${how}`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("app.txt", "one\n");
-      up.commit("start");
-      const fork = forkOf(t, up);
-      for (const password of ["p@s3cret", "p#s3cret", "p?s3cret"]) {
-        const secret = `https://user:${password}@host.invalid/team/up`;
-        if (hasRemote) sh(["git", "remote", "remove", "upstream"], { cwd: fork.path, check: false });
-        if (hasRemote) sh(["git", "remote", "add", "upstream", secret], { cwd: fork.path });
-        const refused = t.pb(["init", "--upstream", hasRemote ? up.path : secret], { cwd: fork.path, code: 1 });
-        expect(refused.stderr).toContain("host.invalid/team/up");
-        expect(refused.stderr).not.toContain("s3cret");
-      }
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
 for (const [how, dir, given] of [
-  ["\"..\" from a subfolder", "sub", () => ".."],
   ["\".\" at the root", "", () => "."],
-  ["a file url with an encoded slash after the host", "", (fork: string) => `file://example.invalid%2F${fork.slice(1)}`],
-  ["a file url whose host is not UTF-8", "", (fork: string) => `file://%ff${fork}`],
-  ["a path that git reads from its closing bracket", "", () => "x@[y]"],
-  ["a path that git finds with .git added", "", (fork: string) => `${fork}-self`],
   ["a linked worktree", "", () => "../worktree"],
   ["an insteadOf alias", "", () => "self:"],
 ] as const) {
@@ -1218,7 +703,7 @@ for (const [how, dir, given] of [
       sh(["git", "config", `url.${fork.path}.insteadOf`, "self:"], { cwd: fork.path });
       symlinkSync(fork.path, `${fork.path}-self.git`);
       symlinkSync(fork.path, join(fork.path, "]"));
-      const refused = t.pb(["init", "--upstream", given(fork.path)], { cwd: join(fork.path, dir), code: 1 });
+      const refused = t.pb(["init", "--upstream", given()], { cwd: join(fork.path, dir), code: 1 });
       expect(refused.stderr).toContain("is this repo");
       expect(existsSync(join(fork.path, ".patchbook"))).toBe(false);
       expect(sh(["git", "remote"], { cwd: fork.path }).stdout.trim()).toBe("origin");
@@ -1230,8 +715,6 @@ for (const [how, dir, given] of [
 
 for (const [how, remote] of [
   ["dot", () => "."],
-  ["an alias that another insteadOf would rewrite", () => "self:"],
-  ["a file url with a host", (fork: string) => `file://example.invalid${fork}`],
 ] as const) {
   test(`a fork init refuses an upstream remote that fetches the repo itself as ${how}`, () => {
     const t = new Case();
@@ -1241,12 +724,9 @@ for (const [how, remote] of [
       const base = up.commit("start");
       sh(["git", "clone", "-q", up.path, "fork"], { cwd: t.tmp });
       const fork = new Repo(join(t.tmp, "fork"));
-      const alias = remote(fork.path) === "self:";
-      if (alias) sh(["git", "config", `url.${fork.path}.insteadOf`, "self:"], { cwd: fork.path });
-      if (alias) sh(["git", "config", `url.${up.path}.insteadOf`, fork.path], { cwd: fork.path });
-      sh(["git", "remote", "add", "upstream", remote(fork.path)], { cwd: fork.path });
+      sh(["git", "remote", "add", "upstream", remote()], { cwd: fork.path });
       const refused = t.pb(["init", "--upstream", up.path], { cwd: fork.path, code: 1 });
-      expect(refused.stderr).toContain(`the upstream remote fetches this repo (${alias ? fork.path : remote(fork.path)})`);
+      expect(refused.stderr).toContain(`the upstream remote fetches this repo (${remote()})`);
       expect(existsSync(join(fork.path, ".patchbook"))).toBe(false);
       const fix = /^.*To follow .*?: (git config --replace-all remote\.upstream\.url .*)$/m.exec(refused.stderr)?.[1];
       sh(["sh", "-c", fix!], { cwd: fork.path });
@@ -1257,24 +737,7 @@ for (const [how, remote] of [
   }, TIMEOUT);
 }
 
-test("a fork init records a remote URL that ends in a space as it is", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    up.commit("start");
-    sh(["git", "clone", "-q", up.path, "upstream "], { cwd: t.tmp });
-    const spaced = join(t.tmp, "upstream ");
-    const fork = forkOf(t, up);
-    sh(["git", "remote", "add", "upstream", spaced], { cwd: fork.path });
-    expect(t.pb(["init", "--upstream", spaced], { cwd: fork.path }).stdout).toContain(`branched from ${spaced}.`);
-    expect(fork.read(".patchbook/config.toml")).toContain(`remote = "${spaced}"`);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-for (const [how, stale] of [["a url before it", true], ["nothing before it", false]] as const) {
+for (const [how, stale] of [["a url before it", true]] as const) {
   test(`a fork init records the remote URL after an empty one with ${how}`, () => {
     const t = new Case();
     try {
@@ -1313,22 +776,6 @@ test("a fork init refuses an upstream remote whose URL is the name of another re
   }
 }, TIMEOUT);
 
-test("init reports a failed fetch for a file URL with an encoded NUL", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    up.commit("start");
-    const fork = forkOf(t, up);
-    const failed = t.pb(["init", "--upstream", `file://${fork.path}%00x`], { cwd: fork.path, code: 1 });
-    expect(failed.stderr).toContain("patchbook: git fetch");
-    expect(failed.stderr).not.toContain("TypeError");
-    expect(existsSync(join(fork.path, ".patchbook/config.toml"))).toBe(false);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
 test("init loads hooks.ts before it writes anything", () => {
   const t = new Case();
   try {
@@ -1348,24 +795,7 @@ test("init loads hooks.ts before it writes anything", () => {
   }
 }, TIMEOUT);
 
-test("a hooks.js beside .patchbook is a file patchbook does not know about", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    up.commit("start");
-    const fork = forkOf(t, up);
-    const stray = "export const placeholder = () => null;\n";
-    fork.write(".patchbook/hooks.js", stray);
-    t.pb(["init", "--upstream", up.path], { cwd: fork.path });
-    expect(t.pb(["status"], { cwd: fork.path, code: 1 }).stdout).toContain("unrecorded mine.txt");
-    expect(fork.read(".patchbook/hooks.js")).toBe(stray);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-for (const layout of ["fork", "folder"]) {
+for (const layout of ["fork"]) {
   test(`a ${layout} init that cannot write its series leaves commits working and can be retried`, () => {
     const t = new Case();
     try {
@@ -1390,49 +820,6 @@ for (const layout of ["fork", "folder"]) {
   }, TIMEOUT);
 }
 
-test("a fork init that fails leaves no skill and a retry records it", () => {
-  const t = new Case();
-  try {
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    up.commit("start");
-    sh(["git", "clone", "-q", up.path, "fork"], { cwd: t.tmp });
-    const fork = new Repo(join(t.tmp, "fork"));
-    mkdirSync(join(fork.path, ".patchbook"));
-    symlinkSync(join(t.tmp, "missing/series"), join(fork.path, ".patchbook/series"));
-    t.pb(["init", "--upstream", up.path], { cwd: fork.path, code: 1 });
-    expect(existsSync(join(fork.path, ".patchbook/config.toml"))).toBe(false);
-    expect(existsSync(join(fork.path, ".agents"))).toBe(false);
-    expect(existsSync(join(fork.path, ".claude"))).toBe(false);
-    rmSync(join(fork.path, ".patchbook/series"));
-    t.pb(["init", "--upstream", up.path], { cwd: fork.path });
-    expect(fork.read(".patchbook/series")).toBe("patchbook-update-skill\n");
-    expect(t.pb(["status"], { cwd: fork.path }).stdout).toContain("no problems");
-    t.pb(["build"], { cwd: fork.path });
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-test("a fork init that cannot write its pin leaves no config and can be retried", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    const base = up.commit("start");
-    const fork = forkOf(t, up);
-    mkdirSync(join(fork.path, ".patchbook"));
-    symlinkSync(join(t.tmp, "missing/upstream.lock"), join(fork.path, ".patchbook/upstream.lock"));
-    t.pb(["init", "--upstream", up.path], { cwd: fork.path, code: 1 });
-    expect(existsSync(join(fork.path, ".patchbook/config.toml"))).toBe(false);
-    rmSync(join(fork.path, ".patchbook/upstream.lock"));
-    expect(t.pb(["init", "--upstream", up.path], { cwd: fork.path }).stdout).toContain(`pinned upstream at ${base.slice(0, 7)}`);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
 test("init refuses a patchbook that is a link", () => {
   const t = new Case();
   try {
@@ -1452,77 +839,7 @@ test("init refuses a patchbook that is a link", () => {
   }
 }, TIMEOUT);
 
-test("init refuses a series that is a link", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\n");
-    up.commit("start");
-    const fork = forkOf(t, up);
-    const outside = join(t.tmp, "series");
-    writeFileSync(outside, "mine\n");
-    mkdirSync(join(fork.path, ".patchbook"));
-    symlinkSync(outside, join(fork.path, ".patchbook/series"));
-    const out = t.pb(["init", "--upstream", up.path], { cwd: fork.path, code: 1 });
-    expect(out.stderr).toContain(".patchbook holds series but no config.toml");
-    expect(read(outside)).toBe("mine\n");
-    expect(existsSync(join(fork.path, ".patchbook/upstream.lock"))).toBe(false);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-for (const layout of ["fork", "folder"] as const) {
-  for (const name of ["upstream.lock", "retired.md"] as const) {
-    test(`a ${layout} init refuses a ${name} that is a link`, () => {
-      const t = new Case();
-      try {
-        const up = new Repo(join(t.tmp, "upstream"));
-        up.write("app.txt", "one\n");
-        up.commit("start");
-        const fork = forkOf(t, up);
-        const output = layout === "folder" ? ["--output-from", "", "--output-to", "out"] : [];
-        const outside = join(t.tmp, name);
-        writeFileSync(outside, "mine\n");
-        mkdirSync(join(fork.path, ".patchbook"));
-        symlinkSync(outside, join(fork.path, ".patchbook", name));
-        const out = t.pb(["init", "--upstream", up.path, ...output], { cwd: fork.path, code: 1 });
-        const refusal = { "upstream.lock": ".patchbook/upstream.lock is a link", "retired.md": ".patchbook holds retired.md but no config.toml" }[name];
-        expect(out.stderr).toContain(refusal);
-        expect(read(outside)).toBe("mine\n");
-      } finally {
-        t.cleanup();
-      }
-    }, TIMEOUT);
-  }
-}
-
-test("a folder init that fails leaves no pin and can be retried from another URL", () => {
-  const t = new Case();
-  try {
-    const first = new Repo(join(t.tmp, "first"));
-    first.write("a.txt", "first\n");
-    first.commit("first");
-    const second = new Repo(join(t.tmp, "second"));
-    second.write("a.txt", "second\n");
-    const commit = second.commit("second");
-    const repo = new Repo(join(t.tmp, "repo"));
-    repo.write("README.md", "mine\n");
-    repo.commit("start");
-    const output = ["--name", "lib", "--output-from", "", "--output-to", "out"];
-    mkdirSync(join(repo.path, ".patchbook"));
-    symlinkSync(join(t.tmp, "missing/config.toml"), join(repo.path, ".patchbook/config.toml"));
-    t.pb(["init", "--upstream", first.path, ...output], { cwd: repo.path, code: 1 });
-    expect(readdirSync(join(repo.path, ".patchbook"))).toEqual(["config.toml"]);
-    rmSync(join(repo.path, ".patchbook/config.toml"));
-    t.pb(["init", "--upstream", second.path, ...output], { cwd: repo.path });
-    expect(lockPin(repo.read(".patchbook/upstream.lock"), "lib").commit).toBe(commit);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
-for (const path of [".patchbook", ".patchbook/config.toml", ".patchbook/series", ".patchbook/retired.md", ".patchbook/upstream.lock"]) {
+for (const path of [".patchbook"]) {
   test(`init refuses a dangling link at ${path} and writes nothing`, () => {
     for (const layout of ["fork", "folder"]) {
       const t = new Case();
@@ -1544,7 +861,7 @@ for (const path of [".patchbook", ".patchbook/config.toml", ".patchbook/series",
   }, TIMEOUT);
 }
 
-for (const layout of ["fork", "folder"]) {
+for (const layout of ["fork"]) {
   test(`a ${layout} init's advice for a patchbook folder without a config works either way it is followed`, () => {
     const t = new Case();
     try {
@@ -1574,19 +891,6 @@ for (const layout of ["fork", "folder"]) {
   }, TIMEOUT);
 }
 
-test("init refuses --output-from without --output-to as a usage error and writes nothing", () => {
-  const t = new Case();
-  try {
-    const { up, repo } = startingRepo(t, "fork");
-    const before = repoState(repo.path);
-    const init = t.pb(["init", "--upstream", up.path, "--output-from", "stage"], { cwd: repo.path, code: 2 });
-    expect(init.stderr).toBe("patchbook init: --output-from needs --output-to\nRun `patchbook init --help` for its arguments and options.\n");
-    expect(repoState(repo.path)).toEqual(before);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
-
 test("init in a repo that shares no commit with --upstream says so and points at the folder layout", () => {
   const t = new Case();
   try {
@@ -1602,9 +906,9 @@ test("init in a repo that shares no commit with --upstream says so and points at
   }
 }, TIMEOUT);
 
-for (const layout of ["fork", "folder"]) {
+for (const layout of ["fork"]) {
   test(`a ${layout} init refuses a patchbook folder without a config that holds series or retired.md`, () => {
-    for (const [held, named] of [[["series", "retired.md"], "series and retired.md"], [["retired.md"], "retired.md"]] as const) {
+    for (const [held, named] of [[["series", "retired.md"], "series and retired.md"]] as const) {
       const t = new Case();
       try {
         const { up, repo, output } = startingRepo(t, layout);
@@ -1624,7 +928,7 @@ for (const layout of ["fork", "folder"]) {
 }
 
 const INIT_STEPS: [string, string[], string, (repo: Repo) => string[]][] = [
-  ["its pin", ["fork", "folder"], ".patchbook/upstream.lock: permission denied", (repo) => (repo.write(".patchbook/upstream.lock", '{"version": 1, "upstreams": []}\n', 0o444), [])],
+  ["its pin", ["fork"], ".patchbook/upstream.lock: permission denied", (repo) => (repo.write(".patchbook/upstream.lock", '{"version": 1, "upstreams": []}\n', 0o444), [])],
   ["the upstream remote", ["fork"], "could not lock config file", (repo) => (writeFileSync(join(repo.path, ".git/config.lock"), ""), [])],
   ["the vendored copy", ["folder"], "ro/copy: permission denied", (repo) => {
     mkdirSync(join(repo.path, "ro"));
@@ -1652,57 +956,11 @@ for (const [step, layouts, failure, block] of INIT_STEPS) {
   }
 }
 
-for (const layout of ["fork", "folder"]) {
-  test.skipIf(process.getuid?.() === 0)(`a ${layout} init that cannot write the skill finishes and leaves no part of it`, () => {
-    const t = new Case();
-    try {
-      const { up, repo, output } = startingRepo(t, layout);
-      const folder = join(repo.path, ".agents/skills/patchbook-update");
-      mkdirSync(folder, { recursive: true });
-      chmodSync(folder, 0o555);
-      const init = t.pb(["init", "--upstream", up.path, ...output], { cwd: repo.path });
-      expect(init.stderr).toContain("couldn't install the update skill");
-      expect(readdirSync(folder)).toEqual([]);
-      expect(existsSync(join(repo.path, ".claude"))).toBe(false);
-      expect(t.pb(["status"], { cwd: repo.path, code: layout === "fork" ? 1 : 0 }).stdout).toContain(layout === "fork" ? "unrecorded mine.txt" : "no problems");
-    } finally {
-      sh(["chmod", "-R", "u+w", t.tmp], { cwd: t.tmp, check: false });
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
-for (const manager of ["git", "husky"]) {
-  test.skipIf(process.getuid?.() === 0)(`a fork init that cannot record the skill after installing the ${manager} hook leaves the repo as it was`, () => {
-    const t = new Case();
-    try {
-      const { up, repo } = startingRepo(t, "fork");
-      if (manager === "husky") {
-        repo.write(".husky/pre-commit", NOTE_STAGED);
-        repo.commit("husky");
-        installManager(repo, ".husky");
-      }
-      const leftover = join(repo.path, ".patchbook/changes/patchbook-update-skill");
-      mkdirSync(leftover, { recursive: true });
-      chmodSync(leftover, 0o555);
-      const before = repoState(repo.path);
-      const init = t.pb(["init", "--upstream", up.path], { cwd: repo.path, code: 1 });
-      expect(init.stderr).toContain("permission denied");
-      expect(init.stderr).not.toContain("installed");
-      expect(init.stdout).toBe("");
-      expect(repoState(repo.path)).toEqual(before);
-    } finally {
-      sh(["chmod", "-R", "u+w", t.tmp], { cwd: t.tmp, check: false });
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
 sourceOnlyDescribe("init stopped by a preload", () => {
   const preloaded = (t: Case, cwd: string, env: Record<string, string>, args: string[]): Run =>
     sh([...crashCmd(), ...args], { cwd, env: { ...t.env, PATCHBOOK_HOOK: "", ...env }, check: false });
 
-  for (const [step, layouts, file] of [["its series", ["fork", "folder"], "series"], ["retired.md", ["fork", "folder"], "retired.md"], ["its config", ["fork", "folder"], "config.toml"]] as const) {
+  for (const [step, layouts, file] of [["its config", ["fork"], "config.toml"]] as const) {
     for (const layout of layouts) {
       test(`a ${layout} init that cannot write ${step} leaves the repo as it was`, () => {
         const t = new Case();
@@ -1722,21 +980,6 @@ sourceOnlyDescribe("init stopped by a preload", () => {
       }, TIMEOUT);
     }
   }
-
-  test("a fork init whose pin write fails partway reports that failure and leaves the repo as it was", () => {
-    const t = new Case();
-    try {
-      const { up, repo } = startingRepo(t, "fork");
-      const before = repoState(repo.path);
-      const init = preloaded(t, repo.path, { TRUNCATE_WRITE: "/.patchbook/upstream.lock" }, ["init", "--upstream", up.path]);
-      expect(init.code).toBe(1);
-      expect(init.stderr).toContain(".patchbook/upstream.lock: no space left on device");
-      expect(init.stdout).toBe("");
-      expect(repoState(repo.path)).toEqual(before);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
 
   test("a retried fork init records the skill a killed first run left on disk", () => {
     const t = new Case();

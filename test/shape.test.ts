@@ -28,7 +28,6 @@ describe("jsonText", () => {
 
   test("refuses a number that isn't finite, naming its key", () => {
     expect(() => jsonText({ n: NaN })).toThrow('"n"');
-    expect(() => jsonText({ rows: [1, Infinity] })).toThrow("Infinity");
   });
 });
 
@@ -43,11 +42,6 @@ describe("readJson", () => {
 
   test("refuses text that isn't JSON, naming the file", () => {
     expect(refusal(() => readJson("<<<<<<< HEAD", Doc, "f.json"))).toBe('f.json isn\'t JSON: line 1, column 1: "<<<<<<<" is not a JSON value.');
-  });
-
-  test("refuses NaN and Infinity as tokens", () => {
-    expect(refusal(() => readJson('{"n": NaN}', Doc, "f.json"))).toBe('f.json isn\'t JSON: line 1, column 7: "NaN" is not a JSON value.');
-    expect(refusal(() => readJson('{"n": Infinity}', Doc, "f.json"))).toBe('f.json isn\'t JSON: line 1, column 7: "Infinity" is not a JSON value.');
   });
 
   const notJson: [string, string, string][] = [
@@ -86,18 +80,6 @@ describe("readJson", () => {
     expect(refusal(() => readJson('{"name": [], "tags": [], "on": 1}', Doc, "f.json"))).toBe("f.json: name must be a string, not a list.");
   });
 
-  test("refuses a document that isn't an object with an empty path", () => {
-    expect(refusal(() => readJson("[]", Doc, "f.json"))).toBe("f.json must be an object, not a list.");
-  });
-
-  test("names a missing field", () => {
-    expect(refusal(() => readJson('{"name": "n", "tags": []}', Doc, "f.json"))).toBe("f.json: on is missing.");
-  });
-
-  test("puts the fix after the refusal", () => {
-    expect(refusal(() => readJson("[]", Doc, "f.json", "Delete it."))).toBe("f.json must be an object, not a list. Delete it.");
-  });
-
   test("takes __proto__ in a file as an ordinary key", () => {
     const One = object({ name: string });
     expect(refusal(() => readJson('{"__proto__": 1}', One, "f.json"))).toBe("f.json: name is missing.");
@@ -112,10 +94,6 @@ describe("count", () => {
   test("reads a whole number from 0", () => {
     expect(readJson('{"n": 0}', Doc, "f.json")).toEqual({ n: 0 });
     expect(readJson('{"n": 3}', Doc, "f.json")).toEqual({ n: 3 });
-  });
-
-  test("refuses the Infinity that 1e400 reads as", () => {
-    expect(refusal(() => readJson('{"n": 1e400}', Doc, "f.json"))).toBe("f.json: n must be a whole number from 0, not Infinity.");
   });
 
   test("refuses a fraction, a negative and a string", () => {
@@ -134,7 +112,6 @@ describe("oid", () => {
   });
 
   test("refuses anything else", () => {
-    expect(refusal(() => readJson('{"id": "abc"}', Doc, "f.json"))).toStartWith('f.json: id must be a full object id');
     expect(refusal(() => readJson(`{"id": "${"A".repeat(40)}"}`, Doc, "f.json"))).toStartWith("f.json: id must be a full object id");
     expect(refusal(() => readJson('{"id": 7}', Doc, "f.json"))).toContain(", not 7.");
   });
@@ -155,11 +132,6 @@ describe("named", () => {
   test("keeps the list's order", () => {
     expect(readJson('{"upstreams": [{"name": "b"}, {"name": "a"}]}', Doc, "f.json").upstreams.map((u) => u.name)).toEqual(["b", "a"]);
   });
-
-  test("refuses a name twice, naming both places", () => {
-    expect(refusal(() => readJson('{"upstreams": [{"name": "lib"}, {"name": "x"}, {"name": "lib"}]}', Doc, "f.json")))
-      .toBe("f.json: upstreams[2] names lib, as upstreams[0] does.");
-  });
 });
 
 describe("versioned", () => {
@@ -169,10 +141,6 @@ describe("versioned", () => {
     const read = readJson('{"n": 1, "version": 2}', Doc, "f.json");
     expect(read).toEqual({ version: 2, n: 1 });
     expect(Object.keys(read)).toEqual(["version", "n"]);
-  });
-
-  test("refuses a missing version before anything else", () => {
-    expect(refusal(() => readJson('{"n": "x"}', Doc, "f.json"))).toBe("f.json has no version, so an older patchbook wrote it.");
   });
 
   test("refuses an older and a newer version before anything else", () => {

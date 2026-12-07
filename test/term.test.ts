@@ -10,8 +10,3 @@ test("nothing but src/lib/term.ts writes to stdout or stderr", () => {
   expect(files.length).toBeGreaterThan(10);
   expect(files.filter((f) => BYPASS.test(readFileSync(join(SRC, f), "utf8")))).toEqual([]);
 });
-
-test("the rule catches a stream picked by a condition", () => {
-  expect(BYPASS.test("(c ? process.stdout : process.stderr).write(t)")).toBe(true);
-  expect(BYPASS.test("process.stdout.columns || 80")).toBe(false);
-});

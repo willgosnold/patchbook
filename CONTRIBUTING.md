@@ -50,7 +50,14 @@ PATCHBOOK_CMD="$PWD/dist/patchbook" bun test --parallel test/e2e/*.test.ts
 
 ## Tests
 
-Every fix and feature needs a test. CLI behaviour goes in a file under `test/e2e/` named for its area, which builds throwaway repos and runs the real command against them. Shared setup lives in `test/e2e-fixtures.ts`. CI runs the files whose names start with `fork` and `vendor` as their own jobs and every other file together, so a new file needs no CI change. Pure functions go in `test/units.test.ts`.
+Every fix and feature needs a test. CLI behaviour goes in a file under `test/e2e/` named for its area, which builds throwaway repos and runs the real command against them. Shared setup lives in `test/e2e-fixtures.ts`, and helpers that several `fork-*` or `vendor-*` files use live in `test/e2e/fork-shared.ts` and `test/e2e/vendor-shared.ts`. CI runs the files whose names start with `fork` and `vendor` as their own jobs and every other file together, so a new file needs no CI change. Pure functions go in `test/units.test.ts`.
+
+Each e2e test costs about half a second, and tests inside one file run in order, so keep a file under about 20 seconds and add a test only when it checks something no other test does:
+
+- One test per behaviour per command. Another spelling, encoding or flag combination that takes the same path through the code is not a new test. Put input tables in a unit test of the pure function, and keep one e2e test for the wiring.
+- One failure-injection test per recovery guarantee, not one per file it could fail to write or per step a crash could hit.
+- No tests that wait on real time, such as timeouts, sleeps or races, beyond one per mechanism.
+- No tests of exact wording repeated across commands, of what the types already guarantee, or of the test helpers themselves.
 
 For a bug fix, the best PR has two commits. The first adds a test that fails on `main`, and the second makes it pass. That lets a reviewer check the test catches the bug.
 

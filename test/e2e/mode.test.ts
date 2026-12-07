@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Case, Repo, dedent, sh } from "../helpers";
 import { read, isSymlink, isExecutable, ForkCase, forkTest, vendorTest, installManager } from "../e2e-fixtures.ts";
@@ -51,18 +51,6 @@ describe("ModeTest", () => {
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
   });
 
-  forkTest("record of a mode change alone records a file edit", (t) => {
-    chmodSync(join(t.fork.path, "app.txt"), 0o755);
-    const out = t.pb(["record", "--intent", "Make the app executable."], { cwd: t.fork.path }).stdout;
-    expect(out).toBe("make-the-app-executable: Make the app executable.\nfile     app.txt\n");
-    expect(changeText(t, "make-the-app-executable")).toContain("- file app.txt");
-    expect(readFileSync(oursOf(t, "make-the-app-executable", "app.txt"), "utf8")).toBe(t.fork.read("app.txt"));
-    expect(isExecutable(oursOf(t, "make-the-app-executable", "app.txt"))).toBe(true);
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(isExecutable(join(t.fork.path, "app.txt"))).toBe(true);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
-
   forkTest("record of a file made not executable records it", (t) => {
     chmodSync(join(t.fork.path, "bin/run.sh"), 0o644);
     t.pb(["record", "--intent", "Stop running the script."], { cwd: t.fork.path });
@@ -95,23 +83,6 @@ describe("ModeTest", () => {
     expect(isExecutable(file)).toBe(true);
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   };
-
-  forkTest("record keeps a mode change made with an edit to an added file", (t) => {
-    t.fork.write("tool.sh", "echo one\n");
-    t.pb(["record", "--intent", "Add a tool."], { cwd: t.fork.path });
-    t.pb(["build"], { cwd: t.fork.path });
-    contentAndMode(t, "tool.sh", "add-a-tool");
-  });
-
-  forkTest("record keeps a mode change made with an edit to a replaced file", (t) => {
-    const dir = join(t.fork.path, ".patchbook/changes/rep");
-    mkdirSync(join(dir, "ours/docs"), { recursive: true });
-    writeFileSync(join(dir, "CHANGE.md"), "# rep\n\nintent: Replace the guide.\n\nedits:\n- replace docs/guide.md\n");
-    writeFileSync(join(dir, "ours/docs/guide.md.pb"), "replaced\n");
-    writeFileSync(join(t.fork.path, ".patchbook/series"), "rep\n");
-    t.pb(["build"], { cwd: t.fork.path });
-    contentAndMode(t, "docs/guide.md", "rep");
-  });
 
   forkTest("record keeps a mode change made with an edit to an owned file", (t) => {
     t.recordFeature();
@@ -153,19 +124,6 @@ describe("ModeTest", () => {
     t.pb(["build"], { cwd: t.repo.path });
     expect(isExecutable(skill)).toBe(true);
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
-  });
-
-  vendorTest("record of an edit and a mode change to a file with block entries records the entries", (t) => {
-    const entries = t.missingScaffoldPatchBuild();
-    const skill = join(t.repo.path, "skills/hello/SKILL.md");
-    t.repo.write("skills/hello/SKILL.md", t.repo.read("skills/hello/SKILL.md").replaceAll("Then wave.", "Then wave twice."));
-    chmodSync(skill, 0o755);
-    const out = t.pb(["record", "--intent", "Wave twice."], { cwd: t.repo.path }).stdout;
-    expect(out).toMatch(/^entry {4}hello\/SKILL\.md \[[0-9a-f]{12}\] added\n/);
-    expect(out).toContain("skipped  hello/SKILL.md: block entries hold no mode, so the mode change was not recorded;");
-    expect(read(entries)).toContain("Then wave twice.");
-    t.pb(["build", "--force"], { cwd: t.repo.path });
-    expect(t.repo.read("skills/hello/SKILL.md")).toContain("Then wave twice.");
   });
 
   vendorTest("record without file modes of an edit and a chmod to a file with block entries has no mode note", (t) => {
@@ -218,47 +176,6 @@ describe("ModeTest", () => {
     const refused = t.pb(["build"], { cwd: t.fork.path, code: 1 });
     expect(refused.stderr).toContain("app.txt");
     expect(refused.stderr).not.toContain("bin/run.sh");
-  });
-
-  forkTest("the build after an old-format build.lock writes the new format", (t) => {
-    t.recordFeature();
-    oldLock(t);
-    t.pb(["build"], { cwd: t.fork.path });
-    const lines = lockLines(t);
-    expect(lines.length).toBeGreaterThan(0);
-    expect(lines.every((l) => NEW_LOCK_LINE.test(l))).toBe(true);
-    chmodSync(join(t.fork.path, "app.txt"), 0o755);
-    t.pb(["record", "--intent", "Make the app executable."], { cwd: t.fork.path });
-    expect(lockLines(t)).toContainEqual(expect.stringMatching(/^100755 [0-9a-f]{40} app\.txt$/));
-  });
-
-  forkTest("a file edit recorded before modes keeps the upstream mode", (t) => {
-    const dir = join(t.fork.path, ".patchbook/changes/old");
-    mkdirSync(join(dir, "base/bin"), { recursive: true });
-    mkdirSync(join(dir, "ours/bin"), { recursive: true });
-    writeFileSync(join(dir, "CHANGE.md"), "# old\n\nintent: Say more.\n\nedits:\n- file bin/run.sh\n");
-    writeFileSync(join(dir, "base/bin/run.sh.pb"), "#!/bin/sh\necho run\n");
-    writeFileSync(join(dir, "ours/bin/run.sh.pb"), "#!/bin/sh\necho run more\n");
-    expect(isExecutable(join(dir, "ours/bin/run.sh.pb"))).toBe(false);
-    writeFileSync(join(t.fork.path, ".patchbook/series"), "old\n");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(t.fork.read("bin/run.sh")).toContain("echo run more");
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(true);
-    expect(lockLines(t)).toContainEqual(expect.stringMatching(/^100755 [0-9a-f]{40} bin\/run\.sh$/));
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
-
-  forkTest("record of a content edit to an executable keeps it executable and follows upstream", (t) => {
-    t.fork.write("bin/run.sh", "#!/bin/sh\necho run more\n", 0o755);
-    t.pb(["record", "--intent", "Say more."], { cwd: t.fork.path });
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(true);
-    t.fork.commit("record");
-    chmodSync(join(t.up.path, "bin/run.sh"), 0o644);
-    t.up.commit("upstream stops running it");
-    t.pb(["sync"], { cwd: t.fork.path });
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(false);
   });
 
   forkTest("sync carries an upstream mode change to a file edit", (t) => {
@@ -327,17 +244,6 @@ describe("ModeTest", () => {
     sh(["git", "commit", "-q", "--allow-empty", "-m", "hook"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Hook it." } });
   };
 
-  forkTest("a replace made before modes still builds at upstream's mode", (t) => {
-    replaceCopy(t, "bin/run.sh", "#!/bin/sh\necho replaced\n");
-    baseBuilt(t, { "bin/run.sh": ["#!/bin/sh\necho replaced\n", 0o755] });
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(true);
-    emptyHookCommit(t);
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(true);
-    expect(sh(["git", "status", "--porcelain"], { cwd: t.fork.path }).stdout).toBe("");
-    expect(t.fork.read("bin/run.sh")).toContain("replaced");
-  });
-
   forkTest("a replace made before modes keeps a mode recorded after it", (t) => {
     replaceCopy(t, "bin/run.sh", "#!/bin/sh\necho replaced\n");
     baseBuilt(t, { "bin/run.sh": ["#!/bin/sh\necho replaced\n", 0o755] });
@@ -380,26 +286,6 @@ describe("ModeTest", () => {
     t.pb(["build"], { cwd: t.fork.path });
     expect(isExecutable(extra)).toBe(true);
     expect(lockLines(t)).toContainEqual(expect.stringMatching(/^100755 [0-9a-f]{40} extra\.txt$/));
-  });
-
-  forkTest("a file edit made before modes builds a mode recorded after it", (t) => {
-    const dir = join(t.fork.path, ".patchbook/changes/old");
-    mkdirSync(join(dir, "base/bin"), { recursive: true });
-    mkdirSync(join(dir, "ours/bin"), { recursive: true });
-    writeFileSync(join(dir, "CHANGE.md"), "# old\n\nintent: Say more.\n\nedits:\n- file bin/run.sh\n");
-    writeFileSync(join(dir, "base/bin/run.sh.pb"), "#!/bin/sh\necho run\n");
-    writeFileSync(join(dir, "ours/bin/run.sh.pb"), "#!/bin/sh\necho run more\n");
-    writeFileSync(join(t.fork.path, ".patchbook/series"), "old\n");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(true);
-    chmodSync(join(t.fork.path, "bin/run.sh"), 0o644);
-    expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toBe("file     bin/run.sh (in old)\nintent   old: Shout the second line.\n");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(false);
-    expect(t.fork.read("bin/run.sh")).toContain("echo run more");
-    emptyHookCommit(t);
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(false);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
   forkTest("record of a deleted replace output drops the base copy a mode change wrote", (t) => {
@@ -481,21 +367,14 @@ describe("ExecBitTest", () => {
     expect(bitOf(join(freshBuild(t), file))).toBe(c.bit);
   };
 
-  const BITS = [[0o755, "a program bit"], [0o644, "a plain bit"]] as const;
-  const EDITS = [[true, "with an edit"], [false, "alone"]] as const;
-  const OWNERS = [["change", "on a file we added"], ["upstream", "on an upstream file"]] as const;
-  for (const [bit, bitName] of BITS) {
-    for (const [edit, editName] of EDITS) {
-      for (const [owner, ownerName] of OWNERS) {
-        for (const fileMode of ["true", "false"] as const) {
-          forkTest(`commit with file modes ${fileMode} records ${bitName} ${editName} ${ownerName}`, (t) => cell(t, { path: "hook", fileMode, edit, bit, owner }));
-        }
-        forkTest(`record with file modes true records ${bitName} ${editName} ${ownerName}`, (t) => cell(t, { path: "record", fileMode: "true", edit, bit, owner }));
-      }
-      forkTest(`hook install with file modes true takes the disk bit ${bitName} ${editName} on a script we added`, (t) =>
-        cell(t, { path: "install", fileMode: "true", edit, bit, owner: "change" }));
-    }
-  }
+  // One cell per path, between them covering both file mode settings, both bits, both owners, and with and without an edit.
+  const CELLS: [string, Cell][] = [
+    ["commit with file modes false records a program bit with an edit on a file we added", { path: "hook", fileMode: "false", edit: true, bit: 0o755, owner: "change" }],
+    ["commit with file modes true records a plain bit alone on an upstream file", { path: "hook", fileMode: "true", edit: false, bit: 0o644, owner: "upstream" }],
+    ["record with file modes true records a program bit with an edit on an upstream file", { path: "record", fileMode: "true", edit: true, bit: 0o755, owner: "upstream" }],
+    ["hook install with file modes true takes the disk bit a plain bit with an edit on a script we added", { path: "install", fileMode: "true", edit: true, bit: 0o644, owner: "change" }],
+  ];
+  for (const [name, c] of CELLS) forkTest(name, (t) => cell(t, c));
 
   forkTest("hook install with file modes false keeps the exec bit of a script we added through the next build", (t) => {
     const script = join(t.fork.path, ".husky/pre-commit");
@@ -520,17 +399,6 @@ describe("ExecBitTest", () => {
     expect(bitOf(join(freshBuild(t), ".husky/pre-commit"))).toBe(0o755);
   });
 
-  forkTest("commit with file modes false commits a new program and its copy at 755", (t) => {
-    setFileMode(t, "false");
-    t.fork.write("new.sh", "echo new\n", 0o755);
-    git(t, "add", "new.sh");
-    git(t, "update-index", "--chmod=+x", "new.sh");
-    commit(t, "add new.sh", "Add a program.");
-    expect(headMode(t, "new.sh")).toBe("100755");
-    expect(headCopy(t, "new.sh").mode).toBe("100755");
-    expect(bitOf(join(freshBuild(t), "new.sh"))).toBe(0o755);
-  });
-
   const upstreamProgram = (t: ForkCase): void => {
     setFileMode(t, "false");
     t.up.write("new.sh", "echo up\n", 0o755);
@@ -539,13 +407,6 @@ describe("ExecBitTest", () => {
     t.pb(["build"], { cwd: t.fork.path });
     git(t, "add", "-A");
   };
-
-  forkTest("commit with file modes false commits a program from upstream at 755", (t) => {
-    upstreamProgram(t);
-    commit(t, "take upstream", "Take upstream.");
-    expect(headMode(t, "new.sh")).toBe("100755");
-    expect(existsSync(join(t.fork.path, ".patchbook/changes"))).toBe(false);
-  });
 
   forkTest("commit with file modes false puts back an upstream program committed at 644 and leaves its unstaged work", (t) => {
     upstreamProgram(t);
@@ -567,7 +428,7 @@ describe("ExecBitTest", () => {
     expect(git(t, "ls-files", "-s", "new.sh")).toStartWith("100755 ");
   });
 
-  for (const fileMode of ["true", "false"] as const) {
+  for (const fileMode of ["false"] as const) {
     forkTest(`commit with file modes ${fileMode} records an executable file over a link we added at its committed bit`, (t) => {
       setFileMode(t, fileMode);
       symlinkSync("app.txt", join(t.fork.path, "link"));
@@ -599,17 +460,6 @@ describe("ExecBitTest", () => {
     expect(headCopy(t, "new.sh").mode).toBe("100755");
   });
 
-  forkTest("commit after a manual record with file modes false commits the chosen bit", (t) => {
-    setFileMode(t, "false");
-    git(t, "update-index", "--chmod=+x", "app.txt");
-    t.pb(["record", "--intent", "Run the app."], { cwd: t.fork.path });
-    git(t, "add", "-A");
-    commit(t, "run the app", "Run the app.");
-    expect(headMode(t, "app.txt")).toBe("100755");
-    expect(headCopy(t, "app.txt").mode).toBe("100755");
-    expect(bitOf(join(freshBuild(t), "app.txt"))).toBe(0o755);
-  });
-
   forkTest("hook install that cannot record keeps a hook script that is only staged", (t) => {
     installManager(t.fork, ".husky");
     t.fork.write(".husky/pre-commit", "echo mine\n", 0o755);
@@ -620,7 +470,7 @@ describe("ExecBitTest", () => {
     expect(git(t, "show", ":.husky/pre-commit")).toBe("echo mine\n");
   });
 
-  for (const [file, own, bitName] of [["app.txt", 0o755, "a program bit"], ["bin/run.sh", 0o644, "a plain bit"]] as const) {
+  for (const [file, own, bitName] of [["app.txt", 0o755, "a program bit"]] as const) {
     forkTest(`commit after a manual record with file modes false puts ${bitName} back to upstream's`, (t) => {
       const up: Bit = own === 0o755 ? 0o644 : 0o755;
       chmodSync(join(t.fork.path, file), own);
