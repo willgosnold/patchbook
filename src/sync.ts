@@ -567,15 +567,19 @@ function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
   const links = nonFolders(old, unreadable).filter((rel) => isSymlink(join(old, rel)));
   if (unreadable.length) return `its old/${unreadable[0]} can't be read, and recovery would move it back into the vendored copy unchecked`;
   if (!links.length) return null;
-  let shipped: ReadonlyMap<string, File> = new Map();
+  let record: Journal;
   try {
-    const { from } = readJson(readText(join(j, "pin")), JOURNAL, "its record");
-    const now = locked(u);
-    const commit = from.split(" ")[0]!;
-    if (commit && (from === now || (now === null && lexists(join(j, "lock"))))) shipped = u.files(commit);
+    record = readJson(readText(join(j, "pin")), JOURNAL, "its record");
   } catch (e) {
-    if (!(e instanceof Fail)) throw e; // An unread record or pin vouches for no link.
+    if (!(e instanceof Fail)) throw e;
+    return null; // recover refuses a record it can't read
   }
+  const now = locked(u);
+  const torn = now === null && lexists(join(j, "lock"));
+  // recover drops such a journal, or refuses it, without moving old/ back.
+  if ((!record.rewrite && now === record.to) || (now !== record.from && !torn)) return null;
+  const commit = record.from.split(" ")[0]!;
+  const shipped: ReadonlyMap<string, File> = commit ? u.files(commit) : new Map();
   const vendor = join(resolve(dirname(u.vendor)), basename(u.vendor));
   for (const rel of links) {
     const link = readDisk(join(old, rel));
@@ -599,8 +603,13 @@ function linkLeads(root: string, vendor: string, dir: string, target: string): s
   const name = parts.findIndex((s) => s !== "..");
   if (name !== -1 && name < parts.lastIndexOf("..")) return "may lead anywhere, since it climbs back out of a folder";
   const lands = isAbsolute(target) ? normalize(target) : join(dir, target);
-  const rel = relative(root, under(relative(vendor, lands), "..") ? resolve(lands) : lands);
+  const outsideCopy = under(relative(vendor, lands), "..");
+  const rel = relative(root, outsideCopy ? resolve(lands) : lands);
   if (under(rel, "..")) return "leads outside the repo";
+  for (let p = lands; outsideCopy && p !== dirname(p); p = dirname(p)) {
+    // resolve() stops at a link to nothing, and a write through it makes the file it names.
+    if (isSymlink(p) && !exists(p)) return `leads through ${relative(root, p)}, a link to nothing`;
+  }
   if (rel.split("/").some(segmentNamesGit)) return `leads into ${GIT}`;
   return null;
 }

@@ -3490,6 +3490,7 @@ exec '${Bun.which("git")}' "$@"
     ["climbs out of the repo", "../../../outside"],
     ["climbs out through an in-repo link beside it", "sub/../outside"],
     ["goes out through a link the repo holds", "../../escape/x"],
+    ["goes through a repo link to nothing", "../../dang"],
     ["leads into .git", "../../.GIT/hooks"],
   ] as const) {
     vendorTest(`a sync journal whose old/ holds a relative link that ${what} is left for the user`, (t) => {
@@ -3499,6 +3500,7 @@ exec '${Bun.which("git")}' "$@"
       symlinkSync("../..", join(journal, "old/sub"));
       mkdirSync(join(t.tmp, "outside"));
       symlinkSync(join(t.tmp, "outside"), join(t.repo.path, "escape"));
+      symlinkSync(join(t.tmp, "outside/missing"), join(t.repo.path, "dang"));
       symlinkSync(target, join(journal, "old/leak"));
       const before = tree(t.repo.path);
       const out = t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 });
@@ -3534,6 +3536,29 @@ exec '${Bun.which("git")}' "$@"
     expect(readlinkSync(join(t.repo.path, "vendor/extra/far"))).toBe(outside);
     expect(readlinkSync(join(t.repo.path, "vendor/extra/docs/mine"))).toBe("../../README.md");
     expect(readdirSync(outside)).toEqual([]);
+  });
+
+  vendorTest("a sync journal killed after it wrote the new pin is dropped, though its old/ holds upstream's link out of the repo", (t) => {
+    const outside = join(t.tmp, "outside");
+    mkdirSync(outside);
+    const extra = new Repo(join(t.tmp, "extra"));
+    extra.write("a.md", "a\n");
+    symlinkSync(outside, join(extra.path, "far"));
+    extra.commit("v1");
+    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
+    const from = lockPin(t.repo.read(".patchbook/upstream.lock"), "extra");
+    extra.write("a.md", "b\n");
+    extra.commit("v2");
+    t.pb(["sync", "extra"], { cwd: t.repo.path });
+    const to = lockPin(t.repo.read(".patchbook/upstream.lock"), "extra");
+    const journal = join(t.repo.path, ".patchbook/sync-extra");
+    mkdirSync(join(journal, "old"), { recursive: true });
+    writeFileSync(join(journal, "pin"), JSON.stringify({ from: `${from.commit} ${from.tree}`, to: `${to.commit} ${to.tree}`, rewrite: false, added: "", vendor: "vendor/extra", copy: true, made: "" }));
+    writeFileSync(join(journal, "old/a.md"), "a\n");
+    symlinkSync(outside, join(journal, "old/far"));
+    t.pb(["sync", "extra"], { cwd: t.repo.path });
+    expect(existsSync(journal)).toBe(false);
+    expect(t.repo.read("vendor/extra/a.md")).toBe("b\n");
   });
 
   vendorTest("track refuses a vendor folder that holds a git repo and leaves the pin it found as it was", (t) => {
