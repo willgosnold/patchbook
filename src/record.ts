@@ -809,12 +809,15 @@ export function record(
   const rewrites = Array.from(keys).flatMap((k) => (intents.has(k) ? [`intent   ${k}: ${intents.get(k)}\n`] : []));
   const kept = joins.filter((j) => j.was && rewritten(naming, j.key) === null && !drafted.includes(j.key) && !(j.generated && given !== null)).map((j) => j.key);
   const failed = naming.authored.by === "failed" ? naming.authored.why : null;
-  const why = failed ?? "the given intent is for the change being recorded";
+  const stale = (keys: string[], why: string) => (keys.length ? `intent   may be stale: ${keys.join(", ")} (${why}). Edit them by hand to cover these edits\n` : "");
+  const staleNotes = failed !== null ? stale(kept, failed)
+    : stale(kept.filter((k) => changes.has(k)), "the given intent is for the change being recorded")
+      + stale(kept.filter((k) => !changes.has(k)), "the given intent doesn't replace an entry intent someone wrote");
   const opened = target && !changes.has(target.name) && drafted.includes(target.name) ? `${target.name}: ${target.intent!.text}\n` : "";
   const fix = drafted.length === 1 ? replaceIntent(touched.has(drafted[0]!) ? drafted[0]! : undefined) : "To replace them, run `patchbook intent` or edit their lines to `intent: <yours>`";
   const text = (naming.said !== null ? naming.said + "\n" : "") + opened + notes.map((n) => n + "\n").join("") + rewrites.join("") + redrafted.join("")
     + (dropped ? `intent   not used${owners ? `: the edits went to ${owners}` : ""}\n` : "")
-    + (kept.length ? `intent   may be stale: ${kept.join(", ")} (${why}). Edit them by hand to cover these edits\n` : "")
+    + staleNotes
     + (drafted.length ? `intent   by patchbook for ${drafted.join(", ")}${failed ? ` (${failed})` : ""}. ${fix}\n` : "");
   return { text, copies, after };
 }

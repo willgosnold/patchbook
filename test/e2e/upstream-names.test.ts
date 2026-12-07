@@ -167,7 +167,7 @@ test("clone still refuses a submodule that is .patchbook on macOS and Windows, a
     const up = upstreamAt(t, "up");
     withBlobAt(t, up, Buffer.from(".PATCHBOOK"), true);
     const refused = t.pb(["clone", up.path, "fork"], { cwd: t.tmp, code: 1 });
-    expect(refused.stderr).toContain("upstream has .PATCHBOOK, which is .patchbook on macOS and Windows");
+    expect(refused.stderr).toContain('upstream has ".PATCHBOOK", which is .patchbook on macOS and Windows');
     expect(existsSync(join(t.tmp, "fork"))).toBe(false);
   } finally {
     t.cleanup();
