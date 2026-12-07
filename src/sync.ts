@@ -321,8 +321,8 @@ export function syncUpstream(book: Book, u: Upstream, ref: string | null, change
   }
   const samePin = sameTree && commit === pin.commit;
   const updateVendor = u.vendor !== null && (!sameTree || rewrite);
-  journaled(book, u, pin, samePin ? null : { commit, tree }, (j) => {
-    if (!samePin) u.keep(commit);
+  journaled(book, u, pin, samePin ? null : { commit, tree }, (j, hold) => {
+    if (hold) u.hold(hold, commit);
     if (updateVendor) {
       takeVendor(u.vendor, join(j, "old"));
       refuseMovedGit(book, u, join(j, "old"));
@@ -360,17 +360,20 @@ export function syncUpstream(book: Book, u: Upstream, ref: string | null, change
   return report;
 }
 
-function journaled(book: Book, u: Upstream, from: Pin, to: Required<Pin> | null, write: (j: string) => void): void {
+/** `write` gets the name to hold the new pin by, or "" when the store keeps it already. */
+function journaled(book: Book, u: Upstream, from: Pin, to: Required<Pin> | null, write: (j: string, hold: string) => void): void {
   // The check at the top of syncUpstream fails fast. This one, right before the copy is taken, leaves a gap of the journal's setup, not the fetch.
   if (u.vendor) refuseNestedGit(book.root, u.name, u.vendor);
   const j = journal(book, u);
+  let hold = "";
   try {
-    begin(book, u, from, to);
-    write(j);
+    hold = begin(book, u, from, to);
+    write(j, hold);
   } catch (e) {
     recover(book, u);
     throw e;
   }
+  if (hold) u.settle(hold, to!.commit);
   drop(j);
 }
 
@@ -448,7 +451,7 @@ const JOURNAL: Shape<Journal> = object({ from: string, to: string, rewrite: bool
 
 const PAYLOADS = ["lock", "pin.tmp", "next", "old", "before"];
 
-function begin(book: Book, u: Upstream, from: Pin, to: Required<Pin> | null): void {
+function begin(book: Book, u: Upstream, from: Pin, to: Required<Pin> | null): string {
   const j = journal(book, u);
   const stale = PAYLOADS.find((p) => lexists(join(j, p)));
   if (stale) {
@@ -463,13 +466,14 @@ function begin(book: Book, u: Upstream, from: Pin, to: Required<Pin> | null): vo
     from: spell(from),
     to: to ? spell(to) : "",
     rewrite: !to,
-    added: to && !u.kept(to.commit) ? to.commit : "",
+    added: to && !u.kept(to.commit) ? u.holdName() : "",
     vendor: u.vendor ? relative(book.root, u.vendor) : "",
     copy: u.vendor !== null && lexists(u.vendor),
     made: made && relative(book.root, made),
   };
   writeText(join(j, "pin.tmp"), jsonText(record));
   renameSync(join(j, "pin.tmp"), join(j, "pin"));
+  return record.added;
 }
 
 function saveBefore(book: Book, j: string, files: string[]): void {
@@ -583,9 +587,13 @@ function recover(book: Book, u: Upstream): void {
     const now = locked(u);
     const wrote = lexists(join(j, "lock"));
     const torn = now === null && wrote;
-    if (!rewrite && now === to) return drop(j);
+    if (!rewrite && now === to) {
+      // That sync finished, so its pin is kept now, never left to the outcome of the run that recovers it.
+      if (added) u.promote(added, to.split(" ")[0]!);
+      return drop(j);
+    }
     if (now !== from && !torn) {
-      if (now !== null && !wrote) release(book, u, added);
+      if (now !== null && !wrote) u.release(added);
       throw stuck(book, u, "upstream.lock has changed since");
     }
     if (vendor && newCopy) refuseUserFilesInCopy(book, u, vendor, j, rewrite ? from : to);
@@ -602,7 +610,7 @@ function recover(book: Book, u: Upstream): void {
       if (was.length) writeFileSync(join(book.dir, "upstream.lock"), was);
       else rmSync(join(book.dir, "upstream.lock"), { force: true });
     }
-    release(book, u, added);
+    u.release(added);
     if (newCopy) {
       if (vendor) refuseNestedGit(book.root, u.name, vendor, relative(book.root, j));
       takeVendor(vendor, null);
@@ -633,11 +641,6 @@ function stuck(book: Book, u: Upstream, why: string): Fail {
   const shown = relative(book.root, j);
   return new Fail(`${shown} holds a sync of ${u.name} that stopped partway, but ${why}. `
     + (held.length ? `In it, ${held.join(", and ")}. Put back what you need, then delete ${shown}.` : `Delete ${shown}.`));
-}
-
-/** Drop the reference `added` was kept by, unless an upstream of the same store still pins it. */
-export function release(book: Book, u: Upstream, added: string): void {
-  if (added && !book.upstreams.some((o) => o.inRepo === u.inRepo && o.remote === u.remote && o.pin().commit === added)) u.unkeep(added);
 }
 
 function putBack(p: string, was: File): void {
