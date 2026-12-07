@@ -10,7 +10,7 @@ import { cmdHook, commitAdvice, installHook, installHookOrWarn, keepGitHook } fr
 import { arg, command, flag, option, parseArgv, type Program } from "./lib/args.ts";
 import { Fail } from "./lib/fail.ts";
 import { exists, isSymlink, lexists, readText, resolve, writeText } from "./lib/fs.ts";
-import { git, refuseCredentials } from "./lib/proc.ts";
+import { git, refuseCredentials, spawn } from "./lib/proc.ts";
 import { endQuietlyOnClosedPipe, printOnSuccess, say, warn } from "./lib/term.ts";
 import { quoteToml } from "./lib/toml.ts";
 import { cmdIntent, cmdRecord } from "./record.ts";
@@ -145,8 +145,10 @@ async function cmdInit(args: {
   const root = git(["rev-parse", "--show-toplevel"], { cwd: process.cwd() });
   refuseDanglingLinks(root);
   if (lexists(join(root, PB, "config.toml"))) throw new Fail(`${root} already has a patchbook. To follow another upstream: patchbook track`);
-  for (const file of ["series", "retired.md"]) {
-    if (lexists(join(root, PB, file))) throw new Fail(`${PB}/${file} already exists. Move it away, or restore ${PB}/config.toml, then run init again.`);
+  const left = ["series", "retired.md"].filter((file) => lexists(join(root, PB, file))).join(" and ");
+  if (left) {
+    throw new Fail(`${PB} holds ${left} but no config.toml. To start over, move ${left} out of ${PB} and run init again. `
+      + `To keep this patchbook, restore ${PB}/config.toml and run patchbook build.`);
   }
   const name = args.name || defaultName(args.upstream, args.path);
   if (args.outputTo !== null) {
@@ -180,6 +182,10 @@ async function cmdInit(args: {
   const hasRemote = git(["remote"], { cwd: root }).split("\n").includes("upstream");
   if (hasRemote) checkUpstreamRemote(root, args.upstream, args.branch);
   git(["fetch", "--quiet", "--end-of-options", args.upstream, args.branch], { cwd: root });
+  if (spawn(["git", "merge-base", "HEAD", "FETCH_HEAD"], { cwd: root }).code === 1) {
+    throw new Fail(`this repo shares no commit with ${args.upstream} (branch ${args.branch}), so there is no point where it branched from upstream to pin. `
+      + "Check that --upstream is the repo this one was cloned or forked from. To build an unrelated upstream into a folder of this repo, add --output-to <dir>.");
+  }
   const base = git(["merge-base", "HEAD", "FETCH_HEAD"], { cwd: root });
   const first = book.upstreams[0]!;
   refuseFoldedUpstream(first.mounted(first.files(base)).keys(), first.path);
@@ -249,6 +255,7 @@ export const PROGRAM: Program = {
         outputFrom: option("dir", "the staged folder that ships, with --output-to"),
         vendor: option("dir", "also keep a byte-for-byte copy of upstream in <dir>"),
       },
+      requires: [["outputFrom", "outputTo"]],
       run: (a) => cmdInit({ ...a, upstream: absoluteRemote(a.upstream), path: a.path ?? "", outputFrom: a.outputFrom ?? "" }),
     }),
     track: command({
@@ -302,7 +309,7 @@ export const PROGRAM: Program = {
         "The commit hook records only what is staged. This records the working tree.",
         "If the model can't write an intent, patchbook writes one from the edits.",
       ],
-      args: { change: arg.optional("the change to add to (default: the model picks or names one)") },
+      args: { change: arg.optional("the change to add to (default: the model picks or names one)", { empty: true }) },
       options: { intent: option("text", "what the change is for (default: the model writes it)") },
       run: cmdRecord,
     }),
@@ -332,7 +339,7 @@ export const PROGRAM: Program = {
     }),
     config: command({
       summary: "show settings and where each comes from, or set one",
-      args: { name: arg.optional("a setting, such as intent.provider"), value: arg.optional("the value to set it to") },
+      args: { name: arg.optional("a setting, such as intent.provider"), value: arg.optional("the value to set it to", { empty: true }) },
       options: {
         project: flag("set it in this project's .patchbook/config.toml, not yours"),
         unset: flag("remove it, so the next layer's value applies"),

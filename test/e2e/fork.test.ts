@@ -993,10 +993,10 @@ describe("ForkTest", () => {
     sh(["git", "clone", "-q", t.up.path, mine], { cwd: t.tmp });
     expect(t.pb(["init", "--upstream", ""], { cwd: mine, code: 1 }).stderr).toContain("an [[upstream]] needs a remote");
     expect(existsSync(join(mine, ".patchbook"))).toBe(false);
-    expect(t.pb(["track", "again", ""], { cwd: t.fork.path, code: 1 }).stderr).toContain("an [[upstream]] needs a remote");
+    expect(t.pb(["track", "again", ""], { cwd: t.fork.path, code: 2 }).stderr).toStartWith("patchbook track: <url> can't be empty\n");
     expect(read(join(t.fork.path, ".patchbook/config.toml"))).not.toContain("again");
     const before = readdirSync(t.tmp);
-    t.pb(["clone", ""], { cwd: t.tmp, code: 1 });
+    expect(t.pb(["clone", ""], { cwd: t.tmp, code: 2 }).stderr).toStartWith("patchbook clone: <url> can't be empty\n");
     expect(readdirSync(t.tmp)).toEqual(before);
   });
 
