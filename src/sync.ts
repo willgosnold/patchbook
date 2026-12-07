@@ -1,7 +1,7 @@
 // Has an upstream moved, and moving the pins: carrying every change forward with git merge-file.
 import { appendFileSync, chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import type { CheckJson, LastSync, SyncReport, UpstreamCheck } from "./api.ts";
 import { applyStructure } from "./assemble.ts";
 import { type Lost, lostEdit } from "./blocks.ts";
@@ -9,7 +9,7 @@ import { Book, GIT, parseLock, PB, refuseNestedGit, refuseUpstreamGit, segmentNa
 import { type Change, readChanges, type Side } from "./changes.ts";
 import { installHookOrWarn } from "./githook.ts";
 import { Fail } from "./lib/fail.ts";
-import { exists, type File, isSymlink, lexists, LINK, mkdirs, type Mode, nonFolders, pjoin, readDisk, readText, readTextReplace, resolve, sameFile, setsMode, writeDisk, writeText } from "./lib/fs.ts";
+import { exists, type File, isRealDir, isSymlink, lexists, LINK, mkdirs, type Mode, nonFolders, pjoin, readDisk, readText, readTextReplace, resolve, sameFile, setsMode, writeDisk, writeText } from "./lib/fs.ts";
 import { similarity } from "./lib/match.ts";
 import { isolatedGit, spawn } from "./lib/proc.ts";
 import { boolean, count, jsonText, list, named, nullable, object, oid, readJson, type Shape, string, table, versioned } from "./lib/shape.ts";
@@ -552,6 +552,89 @@ function misshapen(book: Book, u: Upstream): string | null {
     const leads = used && astray(book.root, p);
     if (leads) return `${name} ${leads}, and ${then}`;
   }
+  return linkOutInOld(book, u, j);
+}
+
+/**
+ * Why a link in `old/` must not go back into the vendored copy, or null. A sync's `old/` is the copy as it was, which matches upstream, so a link
+ * upstream ships at the pin the sync started from goes back whatever its target. Any other link goes back only when its target stays in the repo
+ * from where the link lands, read with no link on the way.
+ */
+function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
+  const old = join(j, "old");
+  if (!u.vendor || !isRealDir(old)) return null;
+  const unreadable: string[] = [];
+  const links = nonFolders(old, unreadable).filter((rel) => isSymlink(join(old, rel)));
+  if (unreadable.length) return `its old/${unreadable[0]} can't be read, and recovery would move it back into the vendored copy unchecked`;
+  if (!links.length) return null;
+  let record: Journal;
+  try {
+    record = readJson(readText(join(j, "pin")), JOURNAL, "its record");
+  } catch (e) {
+    if (!(e instanceof Fail)) throw e;
+    return null; // recover refuses a record it can't read
+  }
+  const now = locked(u);
+  const torn = now === null && lexists(join(j, "lock"));
+  // recover drops such a journal, or refuses it, without moving old/ back.
+  if ((!record.rewrite && now === record.to) || (now !== record.from && !torn)) return null;
+  // An upstream with no pin yet had its copy checked against the commit it was syncing to.
+  const commit = record.from.split(" ")[0] || record.to.split(" ")[0]!;
+  const shipped: ReadonlyMap<string, File> = commit && (!torn || tornFrom(u, j) === record.from) ? u.files(commit) : new Map();
+  const vendor = join(resolve(dirname(u.vendor)), basename(u.vendor));
+  for (const rel of links) {
+    const link = readDisk(join(old, rel));
+    if (sameFile(shipped.get(rel), link)) continue;
+    const target = decode(link.data);
+    const leads = linkLeads(resolve(book.root), vendor, old, join(vendor, dirname(rel)), target);
+    if (leads) {
+      return `its old/${rel} is a link to ${quote(target)} that isn't upstream's, which ${leads} from ${relative(book.root, join(u.vendor, rel))}, `
+        + "and recovery would move it back into the vendored copy";
+    }
+  }
+  return null;
+}
+
+/** The pin a torn journal's saved lock held for `u`, which recovery writes back. */
+function tornFrom(u: Upstream, j: string): string | null {
+  try {
+    const pin = parseLock(readText(join(j, "lock"))).find((p) => p.name === u.name);
+    return pin ? spell(pin) : null;
+  } catch (e) {
+    if (!(e instanceof Fail)) throw e;
+    return null;
+  }
+}
+
+/**
+ * Where a link in `dir` to `target` goes when it leaves `root` or reaches `.git`, or null. The copy on disk is about to be replaced by `old`, so a
+ * path into it can't be followed there. A path that stays in the copy counts as unknown when it reaches another of `old`'s links, and a path
+ * outside it when any part of it, once links on disk are followed, is in the copy or in `.patchbook`, where recovery puts back saved links. Anywhere else the links on disk are followed. A `..` after a name could climb out of a
+ * link, so it counts as unknown too.
+ */
+function linkLeads(root: string, vendor: string, old: string, dir: string, target: string): string | null {
+  const parts = target.split("/").filter((s) => s && s !== ".");
+  const name = parts.findIndex((s) => s !== "..");
+  if (name !== -1 && name < parts.lastIndexOf("..")) return "may lead anywhere, since it climbs back out of a folder";
+  const lands = isAbsolute(target) ? normalize(target) : join(dir, target);
+  const inCopy = relative(vendor, lands);
+  if (!under(inCopy, "..")) {
+    const steps = inCopy.split("/").filter(Boolean);
+    for (let i = 1; i <= steps.length; i++) {
+      const via = steps.slice(0, i).join("/");
+      if (isSymlink(join(old, via))) return `may lead anywhere, since it goes to old/${via}, another link`;
+    }
+    return relative(root, lands).split("/").some(segmentNamesGit) ? `leads into ${GIT}` : null;
+  }
+  const rel = relative(root, resolve(lands));
+  if (under(rel, "..")) return "leads outside the repo";
+  for (let p = lands; p !== dirname(p); p = dirname(p)) {
+    // resolve() stops at a link to nothing, and a write through it makes the file it names.
+    if (isSymlink(p) && !exists(p)) return `leads through ${relative(root, p)}, a link to nothing`;
+    if (!under(relative(vendor, resolve(p)), "..")) return `may lead anywhere, since ${relative(root, p)} is in the vendored copy once links are followed`;
+    if (under(relative(root, resolve(p)).toLowerCase(), PB)) return `may lead anywhere, since ${relative(root, p)} is in ${PB}, which recovery rewrites`;
+  }
+  if (rel.split("/").some(segmentNamesGit)) return `leads into ${GIT}`;
   return null;
 }
 
