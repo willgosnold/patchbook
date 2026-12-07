@@ -52,7 +52,7 @@ If none is open and you have `gh`, look at the last update pull request that was
 
 Then run `patchbook check`.
 
-- Exit 0: no upstream has moved. Settle the thread with `t3_thread_organize` (`settle`) if you have it. End with `patchbook-update: up to date`.
+- Exit 0: no upstream has moved, or a move changed only files the build leaves out. Settle the thread with `t3_thread_organize` (`settle`) if you have it. End with `patchbook-update: up to date`.
 - Exit 10: continue. The JSON says which upstreams moved and which of their files changed.
 - Anything else: report the error, leave the thread active, and end with `patchbook-update: failed: <the error>`.
 

@@ -58,11 +58,13 @@ export type UpstreamCheck = {
   name: string;
   /** The pinned commit, or null when nothing is pinned. */
   pinned: string | null;
+  /** The head of the upstream's branch. When patchbook can't read it, `refused` is set and this is the pinned commit, or "" with no pin. */
   head: string;
+  /** A file the build uses changed. A move only in files the build leaves out isn't one, though `head` and `pinned` differ. */
   moved: boolean;
   /** `added`, `changed` or `deleted`, then the path, for each file the move changed. Empty unless `moved`. */
   files: string[];
-  /** Only when patchbook refused this upstream or couldn't read its files: the message it printed on stderr. `moved` then says only whether the head's tree differs from the pin's, and `files` is empty. */
+  /** Only when patchbook refused this upstream, couldn't reach it, or couldn't read its files: the message it printed on stderr. `moved` then says only whether the head's tree differs from the pin's, or the head from the pin when it couldn't be fetched, and `files` is empty. */
   refused?: string;
 };
 

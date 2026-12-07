@@ -328,7 +328,7 @@ export class Upstream {
     const done = namesNoHelper(this.source())
       ? spawn(["git", ...args], { cwd })
       : spawn(["git", "-c", "protocol.ext.allow=never", ...args], { cwd, env: { ...process.env, GIT_PROTOCOL_FROM_USER: "0" } });
-    if (done.code !== 0) throw new Fail(redact(`${asTyped} failed:\n${decodeReplace(done.stderr).trim()}`));
+    if (done.code !== 0) throw new Fail(redact(`upstream ${this.name}: ${asTyped} failed:\n${decodeReplace(done.stderr).trim()}`));
     return decode(done.stdout).trim();
   }
 

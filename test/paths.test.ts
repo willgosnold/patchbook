@@ -2,7 +2,7 @@
 // partway, `check` before a pin, the hook inside another tool's pre-commit, and paragraph planning.
 
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckJson, UpstreamCheck, UpstreamLock } from "../src/api.ts";
 import { shellQuote as q } from "../src/lib/proc.ts";
@@ -268,12 +268,41 @@ describe("check before a pin", () => {
     expect(existsSync(join(t.repo.path, ".patchbook/last-sync.json"))).toBe(false);
   });
 
-  duoTest("an upstream with no pin that can't be reached fails and is named", (t) => {
+  duoTest("an upstream with no pin that can't be reached is named, and its entry has an empty head", (t) => {
     t.followBetaByHand();
     t.loseBeta();
     const failed = t.check(1);
-    expect(failed.stderr).toContain(t.beta.path);
-    expect(failed.stdout).toBe("");
+    expect(failed.stderr).toStartWith(`patchbook: upstream beta: git ls-remote "${t.beta.path}" refs/heads/main failed:\n`);
+    expect(checked(failed.stdout, "beta")).toEqual({ name: "beta", pinned: null, head: "", moved: false, files: [], refused: failed.stderr.slice("patchbook: ".length, -1) });
+    expect(checked(failed.stdout, "alpha")).toEqual({ name: "alpha", pinned: t.lock()["alpha"]!.commit, head: t.lock()["alpha"]!.commit, moved: false, files: [] });
+  });
+});
+
+describe("check when one upstream can't be reached", () => {
+  duoTest("an upstream ls-remote can't reach keeps its pin as head, and the other's move is still reported", (t) => {
+    t.trackBeta();
+    const pin = t.lock()["beta"]!.commit;
+    t.moveBoth();
+    t.loseBeta();
+    const r = t.check(1);
+    expect(r.stderr).toMatch(/^patchbook: upstream beta: git ls-remote "[^"]*beta-up" refs\/heads\/main failed:\n/);
+    expect(r.stderr).not.toContain("    at ");
+    const report: CheckJson = JSON.parse(r.stdout);
+    expect(report).toMatchObject({ version: 2, moved: true });
+    expect(checked(r.stdout, "alpha")).not.toHaveProperty("refused");
+    expect(checked(r.stdout, "alpha")).toMatchObject({ moved: true, files: ["changed a.md"] });
+    expect(checked(r.stdout, "beta")).toEqual({ name: "beta", pinned: pin, head: pin, moved: false, files: [], refused: r.stderr.slice("patchbook: ".length, -1) });
+  });
+
+  duoTest("an upstream whose head can't be fetched reports that head as moved, with no files", (t) => {
+    t.trackBeta();
+    const pin = t.lock()["beta"]!.commit;
+    const moved = t.moveBoth();
+    rmSync(join(t.beta.path, ".git/objects", moved.beta.slice(0, 2), moved.beta.slice(2)));
+    const r = t.check(1);
+    expect(r.stderr).toMatch(new RegExp(`^patchbook: upstream beta: git fetch "[^"]*beta-up" ${moved.beta} failed:\n`));
+    expect(checked(r.stdout, "alpha")).toMatchObject({ moved: true, files: ["changed a.md"] });
+    expect(checked(r.stdout, "beta")).toEqual({ name: "beta", pinned: pin, head: moved.beta, moved: true, files: [], refused: r.stderr.slice("patchbook: ".length, -1) });
   });
 });
 

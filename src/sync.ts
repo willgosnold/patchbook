@@ -40,18 +40,23 @@ export async function cmdCheck() {
   let refused = false;
   for (const u of book.upstreams) {
     const pin = u.pin();
-    const head = u.head();
-    const r: UpstreamCheck = { name: u.name, pinned: pin.commit ?? null, head, moved: false, files: [] };
-    const held = pin.commit ? u.healIfHeld(pin.commit) : false;
-    if (head !== pin.commit) u.fetch(head);
-    const changed = head !== pin.commit && u.treeOf(head) !== pin.tree;
+    // An upstream patchbook can't reach keeps its pin as its head, or "" with no pin, so `head` stays a string.
+    const r: UpstreamCheck = { name: u.name, pinned: pin.commit ?? null, head: pin.commit ?? "", moved: false, files: [] };
+    let changed = false;
     try {
+      const head = u.head();
+      r.head = head;
+      changed = head !== pin.commit;
+      const held = pin.commit ? u.healIfHeld(pin.commit) : false;
+      if (changed) u.fetch(head);
+      changed &&= u.treeOf(head) !== pin.tree;
       if (changed) {
         const old = pin.tree ? u.mounted(u.files(held ? pinned(u, pin) : u.heal(pinned(u, pin)))) : new Map<string, File>();
         const now = u.mounted(u.files(head));
         const own = (files: ReadonlyMap<string, File>) => new Map([...files].filter(([p]) => !book.isPatchbook(p)));
-        r.moved = !pin.tree || upstreamDelta(own(old), own(now)).length > 0;
-        if (r.moved) r.files = upstreamDelta(book.buildable(u, old, false), book.buildable(u, now));
+        if (!pin.tree || upstreamDelta(own(old), own(now)).length > 0) r.files = upstreamDelta(book.buildable(u, old, false), book.buildable(u, now));
+        // A move the build leaves out entirely, such as one only into a vendored copy, gives sync nothing to do.
+        r.moved = !pin.tree || r.files.length > 0;
       }
       if (!r.moved) book.refuseFoldedAt(u, head);
     } catch (e) {

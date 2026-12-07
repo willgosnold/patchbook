@@ -11,7 +11,8 @@ These changes can break a script, a hook or a teammate on an older version:
 - `init --output-from` without `--output-to` is a usage error, and so is an empty argument such as `scaffold ""`, `sync ""` or `clone <url> ""`. Both exit 2 and used to exit 0. `record ""` and `config <name> ""` still work. `init --vendor` without `--output-to` is a usage error too, and exits 2 where it used to exit 1, with the same explanation (#264, #265, #435).
 - A repo whose output or vendor folder has a name that Windows or macOS opens as `.patchbook`, such as `PATCHB~1` or `.patchbook:x`, now fails `build` and `status` with `is inside .patchbook`. Rename the folder before you upgrade (#386, #166).
 - `clone`, `init` and `track` refuse two kinds of upstream URL that git accepts, because patchbook can't tell them apart from a misplaced password: an scp-style URL with an `@` in its path, such as `git@host:a@b`, and an `ssh://` URL with a `:` before an `@` in its path (#225, #250).
-- In `check` JSON, an upstream's entry can hold a new `refused` field. The JSON stays at version 2 (#211).
+- In `check` JSON, an upstream's entry can hold a new `refused` field, also when patchbook can't reach the upstream. Its `head` is then the pinned commit, or `""` when nothing is pinned. The JSON stays at version 2 (#211, #414).
+- `check` exits 0, not 10, when an upstream moved only files the build leaves out, such as files that would land in a vendored copy. Its entry says `"moved": false` while `head` and `pinned` differ. `sync` still pins such a commit when asked (#56).
 - The store keeps pin refs under `refs/patchbook/pins/`, not `refs/pins/`. Refs under `refs/pins/` from older versions still protect their commits (#79).
 - An edit to a copy of an edited copy now records as a `file` line that patchbook 0.0.4 reports as `gone`, so 0.0.4's `status` and `build` refuse it. Upgrade everyone who commits to the repo together (#376).
 - Messages write format characters, such as U+202E or a zero-width joiner, as escapes in more places. A `status` problem line, a failed model's error text and the `--flag=value` hint write them as `\u` escapes, and a quoted CHANGE.md path writes their UTF-8 bytes as `\ooo`. A failed model's error text is now in double quotes, as in `claude failed: "…"` (#271, #269).
@@ -40,6 +41,8 @@ A failed `init` or `track` leaves no trace. It prints only the error, with no `p
 ### `check` reports every upstream when it refuses one
 
 When `check` refused one upstream, for example a head that holds a path git reads as `.git`, it stopped and printed no JSON. Now it prints the refusal on stderr, reports every upstream, gives the refused one a `refused` field with the message, and exits 1 (#211).
+
+An upstream that `check` can't reach, because `git ls-remote` or `git fetch` fails, no longer hides the others either. Its entry has `refused` with git's error, and the message names the upstream, as in `upstream beta: git ls-remote "…" refs/heads/main failed:`. `sync`, `status` and `upstream` name it the same way when they can't read an upstream's head or fetch from it. When `ls-remote` fails, the entry keeps the pinned commit as `head` and says `"moved": false`. When only the fetch fails, `head` is the real head and `moved` says whether it differs from the pin (#414).
 
 ### Upstream file names patchbook can't carry are refused cleanly
 
