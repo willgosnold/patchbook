@@ -318,6 +318,16 @@ const ERRORS: { [K in Problem["kind"]]: [argv: string[], text: string][] } = {
     [["build", "--force", "--force"], `patchbook build: --force given twice\n${hint("build")}`],
     [["init", "--upstream=a", "--upstream", "b"], `patchbook init: --upstream given twice\n${hint("init")}`],
   ],
+  empty: [
+    [["scaffold", ""], `patchbook scaffold: <file> can't be empty\n${hint("scaffold")}`],
+    [["sync", "up", ""], `patchbook sync: <ref> can't be empty\n${hint("sync")}`],
+    [["track", "", "url"], `patchbook track: <name> can't be empty\n${hint("track")}`],
+    [["upstream", "up", "", "--export", "out"], `patchbook upstream: <path> can't be empty\n${hint("upstream")}`],
+  ],
+  requires: [
+    [["init", "--upstream", "r", "--output-from", "stage"], `patchbook init: --output-from needs --output-to\n${hint("init")}`],
+    [["init", "--output-from=", "--upstream", "r"], `patchbook init: --output-from needs --output-to\n${hint("init")}`],
+  ],
   conflict: [
     [["upstream", "up", "--diff", "--export", "out"], `patchbook upstream: --export can't go with --diff\n${hint("upstream")}`],
     [["upstream", "up", "--since=abc", "--diff"], `patchbook upstream: --diff can't go with --since\n${hint("upstream")}`],
@@ -359,6 +369,9 @@ const VALUES: [argv: string[], values: Record<string, unknown>][] = [
   [["scaffold", "a", "--", "b", "c"], { file: ["a", "b", "c"] }],
   [["build", "--commit", "--force"], { force: true, commit: true }],
   [["config", "--unset", "intent.provider"], { name: "intent.provider", value: null, unset: true, project: false }],
+  [["config", "start.agents", ""], { name: "start.agents", value: "", unset: false, project: false }],
+  [["init", "--upstream", "r", "--output-from", "", "--output-to", "out"], { upstream: "r", outputFrom: "", outputTo: "out" }],
+  [["init", "--output-to", "out", "--upstream", "r", "--output-from", "s"], { upstream: "r", outputFrom: "s", outputTo: "out" }],
   [["config", "intent.provider", "--project", "codex"], { name: "intent.provider", value: "codex", unset: false, project: true }],
   [["upstream", "up", "app.txt", "--since", "abc"], { name: "up", path: "app.txt", diff: false, since: "abc", export: null }],
   [["upstream", "up", "--diff", "app.txt"], { name: "up", path: "app.txt", diff: true, since: null, export: null }],

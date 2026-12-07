@@ -1471,8 +1471,66 @@ for (const path of [".patchbook", ".patchbook/config.toml", ".patchbook/series",
 }
 
 for (const layout of ["fork", "folder"]) {
+  test(`a ${layout} init's advice for a patchbook folder without a config works either way it is followed`, () => {
+    const t = new Case();
+    try {
+      const { up, repo, output } = startingRepo(t, layout);
+      t.pb(["init", "--upstream", up.path, ...output], { cwd: repo.path });
+      if (layout === "fork") t.pb(["record", "--intent", "Keep my file."], { cwd: repo.path });
+      t.pb(["build"], { cwd: repo.path });
+      repo.commit("patchbook");
+      const config = repo.read(".patchbook/config.toml");
+      repo.rm(".patchbook/config.toml");
+      const refused = t.pb(["init", "--upstream", up.path, ...output], { cwd: repo.path, code: 1 });
+      expect(refused.stderr).toContain("restore .patchbook/config.toml and run patchbook build.");
+      sh(["git", "checkout", "--", ".patchbook/config.toml"], { cwd: repo.path });
+      expect(repo.read(".patchbook/config.toml")).toBe(config);
+      t.pb(["build"], { cwd: repo.path });
+
+      repo.rm(".patchbook/config.toml");
+      const again = t.pb(["init", "--upstream", up.path, ...output], { cwd: repo.path, code: 1 });
+      const left = ["series", "retired.md"].filter((file) => existsSync(join(repo.path, ".patchbook", file)));
+      expect(again.stderr).toContain(`To start over, move ${left.join(" and ")} out of .patchbook and run init again.`);
+      for (const file of left) rmSync(join(repo.path, ".patchbook", file));
+      t.pb(["init", "--upstream", up.path, ...output], { cwd: repo.path });
+      expect(existsSync(join(repo.path, ".patchbook/config.toml"))).toBe(true);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+}
+
+test("init refuses --output-from without --output-to as a usage error and writes nothing", () => {
+  const t = new Case();
+  try {
+    const { up, repo } = startingRepo(t, "fork");
+    const before = repoState(repo.path);
+    const init = t.pb(["init", "--upstream", up.path, "--output-from", "stage"], { cwd: repo.path, code: 2 });
+    expect(init.stderr).toBe("patchbook init: --output-from needs --output-to\nRun `patchbook init --help` for its arguments and options.\n");
+    expect(repoState(repo.path)).toEqual(before);
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+test("init in a repo that shares no commit with --upstream says so and points at the folder layout", () => {
+  const t = new Case();
+  try {
+    const { up, repo } = startingRepo(t, "folder");
+    const before = repoState(repo.path);
+    const init = t.pb(["init", "--upstream", up.path], { cwd: repo.path, code: 1 });
+    expect(init.stderr).toBe(`patchbook: this repo shares no commit with ${up.path} (branch main), so there is no point where it branched from upstream to pin. `
+      + "Check that --upstream is the repo this one was cloned or forked from. To build an unrelated upstream into a folder of this repo, add --output-to <dir>.\n");
+    expect(repoState(repo.path)).toEqual(before);
+    t.pb(["init", "--upstream", up.path, "--output-to", "out"], { cwd: repo.path });
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+for (const layout of ["fork", "folder"]) {
   test(`a ${layout} init refuses a patchbook folder without a config that holds series or retired.md`, () => {
-    for (const [held, named] of [[["series", "retired.md"], "series"], [["retired.md"], "retired.md"]] as const) {
+    for (const [held, named] of [[["series", "retired.md"], "series and retired.md"], [["retired.md"], "retired.md"]] as const) {
       const t = new Case();
       try {
         const { up, repo, output } = startingRepo(t, layout);
@@ -1480,7 +1538,8 @@ for (const layout of ["fork", "folder"]) {
         for (const file of held) repo.write(`.patchbook/${file}`, files[file as keyof typeof files]);
         const before = repoState(repo.path);
         const init = t.pb(["init", "--upstream", up.path, ...output], { cwd: repo.path, code: 1 });
-        expect(init.stderr).toContain(`patchbook: .patchbook/${named} already exists. Move it away, or restore .patchbook/config.toml, then run init again.`);
+        expect(init.stderr).toContain(`patchbook: .patchbook holds ${named} but no config.toml. To start over, move ${named} out of .patchbook and run init again. `
+          + "To keep this patchbook, restore .patchbook/config.toml and run patchbook build.");
         for (const file of held) expect(repo.read(`.patchbook/${file}`)).toBe(files[file as keyof typeof files]);
         expect(repoState(repo.path)).toEqual(before);
       } finally {

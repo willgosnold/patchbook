@@ -34,3 +34,22 @@ test("a usage error prints two lines to stderr and exits 2", () => {
     t.cleanup();
   }
 }, TIMEOUT);
+
+test("an empty positional argument is a usage error that names the argument", () => {
+  const t = new Case();
+  try {
+    for (const [argv, line] of [
+      [["scaffold", ""], "patchbook scaffold: <file> can't be empty"],
+      [["scaffold", "a.txt", ""], "patchbook scaffold: <file> can't be empty"],
+      [["sync", ""], "patchbook sync: <name> can't be empty"],
+      [["sync", "up", ""], "patchbook sync: <ref> can't be empty"],
+      [["show", "--", ""], "patchbook show: <change> can't be empty"],
+    ] as const) {
+      const out = t.pb([...argv], { cwd: t.tmp, code: 2 });
+      expect(out.stdout).toBe("");
+      expect(out.stderr).toBe(`${line}\nRun \`patchbook ${argv[0]} --help\` for its arguments and options.\n`);
+    }
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
