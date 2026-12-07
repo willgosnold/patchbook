@@ -2,6 +2,98 @@
 
 The hand-written part of each release's notes. GitHub's generated notes list the pull requests. This file says what a user needs to know. The release workflow puts a release's section at the top of its GitHub release notes, and refuses to release a tag `vX.Y.Z` until this file has a `## X.Y.Z` section. A pre-release such as `vX.Y.Z-dev.N` needs no section.
 
+## Unreleased
+
+### Read before you upgrade
+
+These changes can break a script, a hook or a teammate on an older version:
+
+- `init --output-from` without `--output-to` is a usage error, and so is an empty argument such as `scaffold ""`, `sync ""` or `clone <url> ""`. Both exit 2 and used to exit 0. `record ""` and `config <name> ""` still work (#264, #265).
+- `clone`, `init` and `track` refuse two kinds of upstream URL that git accepts, because patchbook can't tell them apart from a misplaced password: an scp-style URL with an `@` in its path, such as `git@host:a@b`, and an `ssh://` URL with a `:` before an `@` in its path (#225, #250).
+- In `check` JSON, an upstream's entry can hold a new `refused` field. The JSON stays at version 2 (#211).
+- The store keeps pin refs under `refs/patchbook/pins/`, not `refs/pins/`. Refs under `refs/pins/` from older versions still protect their commits (#79).
+- A copy of an edited copy now records as a `file` line that patchbook 0.0.4 reports as `gone`. Upgrade everyone who commits to the repo together (#376).
+- Messages write format characters, such as U+202E or a zero-width joiner, as `\u` escapes in more places: a `status` problem line, a failed model's error text, the `--flag=value` hint and a quoted CHANGE.md path. A failed model's error text is now in double quotes, as in `claude failed: "…"` (#271, #269).
+- In a fork, `upstream --since HEAD` and `upstream --since <branch>` read the upstream's history, so they fail when the upstream can't be reached. A branch the upstream doesn't have still resolves in the fork (#263).
+- `clone` checks the upstream's tree before checkout. It refuses a file name that isn't UTF-8, and so do `init`, `track`, `check`, `sync` and `upstream` (#215, #96).
+- A project `check` hook that returns a problem with a missing or wrongly typed field is refused, such as a `similarity` that isn't a number from 0 to 1 (#220).
+- A fetch that finds the store's `shallow.lock` held waits for it. A `shallow.lock` older than 10 minutes is refused (#61).
+
+### Passwords in a malformed upstream URL stay out of messages and `config.toml`
+
+`clone`, `init` and `track` refuse a URL that patchbook can't split into user and host the way git does when it could hold a password, such as `u:pass@host:path`, `https:/u:pass@host/x` or `http:///u:pass@host/x`. They also refuse an ssh URL with text in its port or host, such as `ssh://u@host:pass/path`. Before, git printed the password in its error, or patchbook stored the URL in `config.toml`. The error hides the password. The argument parser hides it too when it echoes a mistyped argument (#225, #250).
+
+### A renamed or copied edited copy keeps following upstream
+
+After `git mv` of a copy that has its own edit, `record` writes `move <old> -> <new>` and keeps the copy's `file` edit, so later upstream changes still reach the renamed file. Before, it recorded a delete and an add, and the file stopped following upstream. An edit made in the same commit goes into the copy's existing `file` edit (#373).
+
+An edit to a copy of an edited copy records as its own `file` edit, built from the upstream file with both copies' edits. Before, `record` wrote `replace`, which froze the copy, or put the edit into the first copy's change when that copy was deleted in the same commit. If the first copy's edit changes later, the second copy doesn't pick it up. It still gets every upstream change (#376).
+
+### Repos that share a store no longer break each other's runs
+
+Two patchbook commands that fetch the same upstream at the same time, such as scheduled updates in several repos, used to fail on git's `shallow.lock`. The second now waits for the first. A `shallow.lock` older than 10 minutes, left by a git that crashed, gets a refusal that names the file (#61).
+
+A failed `sync`, `init` or `track` could delete the store's ref for a commit that another repo or worktree had pinned in the meantime, and `git gc` could then prune that commit. Now a run holds its new commit under a ref of its own until it succeeds, and no run deletes a pin ref (#79).
+
+A failed `init` or `track` leaves no trace. It prints only the error, with no `pinned …` or `installed a pre-commit hook` line for a step it then undid. It no longer reinstalls a pre-commit hook you had removed, or leaves a store ref for a pin it never kept (#201, #370, #371, #372).
+
+### `check` reports every upstream when it refuses one
+
+When `check` refused one upstream, for example a head that holds a path git reads as `.git`, it stopped and printed no JSON. Now it prints the refusal on stderr, reports every upstream, gives the refused one a `refused` field with the message, and exits 1 (#211).
+
+### Upstream file names patchbook can't carry are refused cleanly
+
+An upstream file whose name isn't UTF-8 crashed `clone`, `init`, `track`, `check`, `sync` and `upstream` with a TypeError. Now they refuse it and name the upstream and the file, with each byte that isn't UTF-8 written as `\ooo`. Patchbook keeps paths in text files under `.patchbook/`, so it can't carry such a name. `check` still reports every other upstream (#215).
+
+`clone` checks the upstream's tree before checkout, so a path git reads as `.git` gets patchbook's own refusal instead of git's `invalid path` error. A refused `clone` no longer leaves a half-made folder behind (#96).
+
+### Every name Windows or a Mac reads as `.patchbook` is refused
+
+Patchbook now refuses every name that Windows or macOS opens as `.patchbook`, wherever it already refused `.patchbook` itself. That covers names with code points that HFS+ ignores, the short names `PATCHB~1` to `PATCHB~4`, and vendor folders with a trailing dot or space or a stream suffix such as `.patchbook:x`. Before, such a vendored copy or change edit could land inside the patchbook's own folder on those systems (#386, #166).
+
+In a fork, `check` and `sync` refuse a pin with a folder such as `.PATCHBOOK/` even while upstream still matches the pin. Before, `sync` said `Nothing to do.` (#205). The commit hook and `build` no longer delete a file such as `.PATCHBOOK/x.md` that an older `build.lock` still lists. They refuse and name it. The refusal says `is in HEAD` for a tracked file instead of `is new`, and names upstream's path when the fork follows an upstream folder (#168, #206). The refusals of a vendor folder or an upstream path read as `.patchbook` escape invisible characters in the name (#412).
+
+### `status` reports what `build` would refuse
+
+- `status` and `build` refuse a vendored copy that holds a git repo of its own with the message `sync` gives, not an `EISDIR` stack trace (#92).
+- A missing placeholder `file`, such as one in a submodule that a checkout removed, is refused by name, with how to restore it (#344).
+- `status` reports an output path that `build` refuses because a link or file on its path leads outside the output folder. It used to say there were no problems (#362).
+- A `.patchbook/hooks.ts` that is a link to nothing is an error that names it. It used to turn the hooks off without a word (#174).
+- The commit hook refuses a commit that stages the output folder itself as a file, before it calls the model (#181).
+- A problem from a `check` hook must carry its kind's fields with the right types. A `similarity` that isn't a number from 0 to 1 is refused with a message that names the field, where it used to crash `status --json` (#220).
+
+### `sync` writes the same conflict markers on every machine
+
+`sync` runs `git merge-file` without the user's git config, so it always writes the two-way style (`<<<<<<< ours`, `=======`, `>>>>>>> upstream`). Before, `merge.conflictStyle` or a `GIT_*` variable could add a `||||||| base` section to a conflicted change (#236).
+
+`sync` no longer puts back a link out of the repo from an interrupted sync's `old/` folder. When the journal holds such a link and upstream doesn't ship it at the pin, recovery stops before it changes anything, names the link, and says to put back what you need and then delete the journal (#301).
+
+### `upstream` refuses empty options and reads `--diff` paths literally
+
+`upstream` refuses an empty `--export` or `--since` with exit 2. Before, it printed the file list (#261). `upstream <path> --diff` reads the path literally, so `docs*` no longer matches `docs2/` (#76). For an upstream kept in the store, `--since <tag>` and `--since HEAD` now work (#263).
+
+### `init` explains its refusals
+
+`init` against a repo that shares no commit with `--upstream` says so and points to `--output-to`, instead of a git error with no reason (#369). The refusal for a leftover `series` or `retired.md` names every leftover file, and says to run `patchbook build` once `config.toml` is restored (#203).
+
+`init` warns and completes when it can't add patchbook to a hook manager's script, such as a read-only `.husky/pre-commit`, and prints the lines to add. `patchbook hook install` prints the same warning and exits 1 (#175).
+
+### Intents with no model
+
+`patchbook intent` with no model, or with a model that fails, says how to write each intent by hand. A change gets `patchbook intent <change> --intent "<yours>"`, and block entries get the lines to edit in their entries file. It used to say `Pass --intent`, which it refuses for block entries (#354). With no model, `record` writes the intent of an updated block entry whose intent was empty and labels it `intent (by patchbook):`. It used to leave the intent empty and say the entry was updated (#349). The help for `intent.provider` and `intent.timeout` no longer says a missing or failed model leaves the intent empty (#352).
+
+### Hook status matches what `hook install` writes
+
+`patchbook hook status` and the `status` warning no longer say a lefthook or pre-commit config calls patchbook when it only echoes or mentions the call. They use the same rule as `hook install`, which no longer tells you to add `patchbook hook run` to a hook that already runs it. A vendor folder whose name holds `*` or `[` no longer matches sibling files when patchbook looks for the `.gitignore` rule that hides it. An `upstream.lock` that isn't UTF-8 gets an error message instead of a crash (#353).
+
+### Clearer messages
+
+- A JSON file under `.patchbook/` or a model reply that isn't valid JSON gets patchbook's own message with a line and column, as in `.patchbook/strings.json isn't JSON: line 1, column 26: "NaN" is not a JSON value.` Text that ends before an object, list or string closes is reported as possibly cut short (#221, #229).
+- `sync`, `init`, `track` and the left-out notice say `1 upstream file` and `1 conflict`. A vendored copy that differs from its pin names the files the pin lacks and says to move or delete them. For an edit, it says to make the change in the output and run `patchbook sync <name>`. The refusal for a merged upstream shows each commit subject whole, and a pin ref that can't be written is warned about once per command (#213, #204, #56).
+- `track --path` naming a file says it is a file and names the folder to pass. The hook's refusal of a `.patchbook` that is a link says how to skip the hook once. The `may be stale` note for a block entry no longer says the intent was for a change (#230, #183, #356).
+- The `blockTerms` error says what the hook returned, and the advice for removing a vendored copy says to stage `.patchbook/config.toml` (#353).
+- A command piped into a reader that stops early, such as `patchbook status | head -1`, used to print an `EPIPE` stack trace and exit 1. Now it drops the output nobody reads and exits with the command's own code (#306).
+
 ## 0.0.4
 
 ### Update skill waits on its own open pull request and fixes T3 runs
