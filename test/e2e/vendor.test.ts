@@ -3,7 +3,7 @@ import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { UpstreamCheck } from "../../src/api.ts";
-import { CMD, Case, Repo, TIMEOUT, crashCmd, dedent, isRoot, permissionTest, sh, words } from "../helpers";
+import { CMD, Case, Repo, TIMEOUT, crashCmd, dedent, isRoot, permissionTest, sh, sourceOnlyDescribe, words } from "../helpers";
 import { read, isSymlink, tree, storeOf, checkedUpstream, lockPin, lockNames, withPin, gc, markerScript, setRemote, snapshot, ForkCase, VendorCase, forkTest, vendorTest } from "../e2e-fixtures.ts";
 
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -3732,7 +3732,7 @@ exec '${Bun.which("git")}' "$@"
     });
   }
 
-  describe.skipIf(!!process.env["PATCHBOOK_CMD"])("killed by a preload, so only from source", () => {
+  sourceOnlyDescribe("killed by a preload", () => {
     const killedSync = (t: VendorCase): Repo => {
       const extra = extraAt(t);
       t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
