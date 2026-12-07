@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Case, Repo, TIMEOUT, sh } from "../helpers";
-import { checkedUpstream, tree } from "../e2e-fixtures.ts";
+import { checkedUpstream, tree, withPin } from "../e2e-fixtures.ts";
 
 /** A commit on top of `up`'s head whose tree also holds a blob at `path`, given as bytes. Only `git mktree` stores a name that
  * isn't UTF-8 on every filesystem, or a part git reads as `.git`. */
@@ -137,6 +137,23 @@ test("check and sync refuse an upstream head with a file name that isn't UTF-8, 
     const synced = t.pb(["sync", "extra"], { cwd: fork, code: 1 });
     expect(synced.stderr).toStartWith(`patchbook: ${refusal}`);
     expect(tree(fork)).toEqual(before);
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+test("upstream refuses a pin with a file name that isn't UTF-8", () => {
+  const t = new Case();
+  try {
+    const up = upstreamAt(t, "up");
+    t.pb(["clone", up.path, "fork"], { cwd: t.tmp });
+    const fork = join(t.tmp, "fork");
+    withBlobAt(t, up, badName);
+    const commit = sh(["git", "rev-parse", "HEAD"], { cwd: up.path }).stdout.trim();
+    const lock = join(fork, ".patchbook/upstream.lock");
+    writeFileSync(lock, withPin(readFileSync(lock, "utf8"), { name: "up", commit, tree: sh(["git", "rev-parse", `${commit}^{tree}`], { cwd: up.path }).stdout.trim() }));
+    const refused = t.pb(["upstream", "up"], { cwd: fork, code: 1 });
+    expect(refused.stderr).toStartWith(`patchbook: upstream up holds ${badShown}`);
   } finally {
     t.cleanup();
   }
