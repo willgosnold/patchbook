@@ -14,7 +14,7 @@ export type ArgSpec =
 /** One option. A flag is a boolean; a value option holds the text after it. */
 export type OptionSpec =
   | { readonly kind: "flag"; readonly help: string }
-  | { readonly kind: "value"; readonly meta: string; readonly help: string; readonly need: Need };
+  | { readonly kind: "value"; readonly meta: string; readonly help: string; readonly need: Need; readonly nonEmpty?: true };
 
 type Need = "optional" | "required" | { readonly default: string };
 
@@ -54,6 +54,9 @@ export function option(meta: string, help: string, need: "required" | { readonly
 export function option(meta: string, help: string, need: Need = "optional"): OptionSpec {
   return { kind: "value", meta, help, need };
 }
+/** An optional `--name <meta>` that refuses an empty value, as a missing one, for a value that names a commit or a path. */
+option.nonEmpty = (meta: string, help: string): { readonly kind: "value"; readonly meta: string; readonly help: string; readonly need: "optional"; readonly nonEmpty: true } =>
+  ({ kind: "value", meta, help, need: "optional", nonEmpty: true });
 
 type Run<V> = (values: V) => Promise<number> | number;
 
@@ -153,6 +156,7 @@ export type Problem =
  * 5. `--name=value` gives the value, which may be empty or start with `-`. A flag given `=value` is refused.
  *    `--name value` takes the next argument when there is one and it doesn't start with `-` (or is `-`);
  *    otherwise the value is missing, and the message shows the `=` form when the next argument starts with `-`.
+ *    An `option.nonEmpty` refuses an empty value, from either form, as a missing value.
  * 6. Giving any option twice is refused, flags included, and so is giving a second key of an `exclusive` group.
  *    Nothing silently wins.
  * 7. Positionals fill args in order; a rest arg takes all that remain; one too many is an extra argument;
@@ -253,6 +257,7 @@ function parseCommand(c: Command, argv: readonly string[]): Record<string, Raw> 
         values[o.key] = next;
         i++;
       }
+      if (o.kind === "value" && o.nonEmpty && values[o.key] === "") refuse({ kind: "missing-value", flag: o.flag, next: null });
     }
   }
   const unfilled = c.args.slice(taken).find((a) => a.kind === "one" || a.kind === "choice");

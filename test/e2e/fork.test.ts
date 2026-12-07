@@ -1763,6 +1763,56 @@ describe("ForkTest", () => {
     expect(existsSync(out)).toBe(false);
   });
 
+  forkTest("upstream refuses an empty --export or --since and writes nothing", (t) => {
+    const before = tree(t.fork.path);
+    for (const [args, flag] of [[["--export", ""], "--export"], [["--export="], "--export"], [["--since="], "--since"], [["--since", ""], "--since"]] as const) {
+      const r = t.pb(["upstream", "upstream", ...args], { cwd: t.fork.path, code: 2 });
+      expect(r.stdout).toBe("");
+      expect(r.stderr).toBe(`patchbook upstream: ${flag} needs a value\nRun \`patchbook upstream --help\` for its arguments and options.\n`);
+    }
+    expect(tree(t.fork.path)).toEqual(before);
+  });
+
+  forkTest("upstream --diff reads its path literally, not as a glob", (t) => {
+    t.up.write("docs/a.md", "a\n");
+    t.up.write("docs2/b.md", "b\n");
+    t.up.commit("docs");
+    t.pb(["sync"], { cwd: t.fork.path });
+    expect(t.pb(["upstream", "upstream", "docs*", "--diff"], { cwd: t.fork.path }).stdout).toBe("");
+    const docs = t.pb(["upstream", "upstream", "docs", "--diff"], { cwd: t.fork.path }).stdout;
+    expect(docs).toContain("+++ b/docs/a.md");
+    expect(docs).not.toContain("docs2");
+  });
+
+  forkTest("upstream --since resolves a name in the upstream, not in the fork", (t) => {
+    t.up.write("app.txt", t.up.read("app.txt").replaceAll("six", "SIX"));
+    t.up.commit("upstream edit");
+    t.pb(["sync"], { cwd: t.fork.path });
+    const head = t.pb(["upstream", "upstream", "--since", "HEAD"], { cwd: t.fork.path }).stdout;
+    expect(head).toBe("");
+    expect(t.pb(["upstream", "upstream", "--since", "main"], { cwd: t.fork.path }).stdout).toBe("");
+    expect(t.pb(["upstream", "upstream", "--since", "HEAD~1"], { cwd: t.fork.path }).stdout).toContain("-six\n+SIX\n");
+  });
+
+  forkTest("upstream --since takes an upstream commit id, outside the pin's history or with ~1", (t) => {
+    const first = lockPin(t.fork.read(".patchbook/upstream.lock"), "upstream").commit;
+    sh(["git", "checkout", "-q", "--orphan", "rewrite"], { cwd: t.up.path });
+    t.up.write("app.txt", t.up.read("app.txt").replaceAll("six", "SIX"));
+    t.up.commit("rewritten");
+    sh(["git", "branch", "-q", "-f", "main", "rewrite"], { cwd: t.up.path });
+    sh(["git", "checkout", "-q", "main"], { cwd: t.up.path });
+    t.pb(["sync"], { cwd: t.fork.path });
+    expect(t.pb(["upstream", "upstream", "--since", first], { cwd: t.fork.path }).stdout).toContain("+SIX");
+    t.up.write("app.txt", t.up.read("app.txt").replaceAll("five", "FIVE"));
+    const newer = t.up.commit("after the pin");
+    sh(["git", "fetch", "-q", t.up.path, "+main:refs/remotes/upstream/main"], { cwd: t.fork.path });
+    expect(t.pb(["upstream", "upstream", "--since", newer], { cwd: t.fork.path }).stdout).toContain("-FIVE");
+    expect(t.pb(["upstream", "upstream", "--since", `${newer}~1`], { cwd: t.fork.path }).stdout).toBe("");
+    expect(t.pb(["upstream", "upstream", "--since", "upstream/main~1"], { cwd: t.fork.path }).stdout).toBe("");
+    sh(["git", "branch", "upstream-base", first], { cwd: t.fork.path });
+    expect(t.pb(["upstream", "upstream", "--since", "upstream-base"], { cwd: t.fork.path }).stdout).toContain("+SIX");
+  });
+
   describe("a json placeholder file", () => {
     const useJson = (t: VendorCase, json: string): string => {
       const entries = t.missingScaffoldPatchBuild();
