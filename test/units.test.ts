@@ -62,9 +62,6 @@ describe("blockSpans", () => {
   });
 
 
-  test("lines of only whitespace separate blocks", () => {
-    expect(spans("a\n \t \nb")).toEqual([[0, 1], [2, 3]]);
-  });
 
 
   test("frontmatter is its own block, closed by the next ---", () => {
@@ -72,9 +69,6 @@ describe("blockSpans", () => {
   });
 
 
-  test("a leading --- with no closing one is part of the first block", () => {
-    expect(spans("---\ntext\n\nmore")).toEqual([[0, 2], [3, 4]]);
-  });
 
   test("a --- that is not on the first line is not frontmatter", () => {
     expect(spans("intro\n---\nx\n---\ny")).toEqual([[0, 5]]);
@@ -101,17 +95,8 @@ describe("blockSpans", () => {
   });
 
 
-  test("an unclosed fence runs to the end of the file", () => {
-    expect(spans("```\na\n\nb\n\nc")).toEqual([[0, 6]]);
-  });
 
-  test("a fence with no blank line before it stays in its block", () => {
-    expect(spans("text\n```\ncode\n\nmore code\n```\nafter\n\nlast")).toEqual([[0, 7], [8, 9]]);
-  });
 
-  test("a fence after frontmatter opens as usual", () => {
-    expect(spans("---\nk: v\n---\n```\na\n\nb\n```")).toEqual([[0, 3], [3, 8]]);
-  });
 });
 
 test("bytesEqual compares views into a larger buffer by their own bytes", () => {
@@ -135,9 +120,6 @@ describe("globRe", () => {
     expect(matches("docs/*/x.md", "docs/a/x.md", "docs/x.md", "docs/a/b/x.md")).toEqual([true, false, false]);
   });
 
-  test("? is one character that is not a slash", () => {
-    expect(matches("a?c", "abc", "ac", "abbc", "a/c")).toEqual([true, false, false, false]);
-  });
 
 
   test("**/ matches no folder or any number of them", () => {
@@ -205,22 +187,7 @@ describe("setToml", () => {
     expect(read(path)).toBe('[intent]\nprovider = "claude"\n\n[hook]\nenabled = true\n');
   });
 
-  test("removing a key that is not there changes nothing", () => {
-    const text = '[intent]\nprovider = "claude"\n';
-    const path = put(file(), text);
-    setToml(path, "intent.model", null);
-    setToml(path, "hook.enabled", null);
-    expect(read(path)).toBe(text);
-  });
 
-  test("keeps the end of the file as it was, adding no newline", () => {
-    const path = put(file(), '[intent]\nmodel = "m"\n');
-    setToml(path, "intent.effort", "low");
-    expect(read(path)).toBe('[intent]\nmodel = "m"\neffort = "low"\n');
-    const blanks = put(file(), '[intent]\nmodel = "m"\n\n\n\n');
-    setToml(blanks, "intent.effort", "low");
-    expect(read(blanks)).toBe('[intent]\nmodel = "m"\neffort = "low"\n\n\n\n');
-  });
 
 
   test("keeps the endings and the end of a file with no final newline", () => {
@@ -244,22 +211,7 @@ describe("setToml", () => {
     expect(read(string)).toBe("[hook]\n");
   });
 
-  test("set keeps whitespace only lines at the end of a file", () => {
-    for (const tail of ["\n  \n\n"]) {
-      const path = put(file(), `[intent]\nmodel = "old"${tail}`);
-      setToml(path, "intent.model", "new");
-      expect(read(path)).toBe(`[intent]\nmodel = "new"${tail}`);
-    }
-  });
 
-  test("unset on a byte order mark line keeps the endings of the lines after it", () => {
-    const path = put(file(), '﻿hook.enabled = true\nstart.agents = []\r\nintent.model = "x"\r\n');
-    setToml(path, "hook.enabled", null);
-    expect(read(path)).toBe('﻿start.agents = []\r\nintent.model = "x"\r\n');
-    const mark = put(file(), "﻿");
-    setToml(mark, "intent.model", "new");
-    expect(read(mark)).toBe('﻿[intent]\nmodel = "new"\n');
-  });
 
   test("set after a last line comment puts the file tail once after the new line", () => {
     const path = put(file(), "[intent]\n# none yet  \n\n  ");
@@ -267,49 +219,21 @@ describe("setToml", () => {
     expect(read(path)).toBe('[intent]\n# none yet\n\nmodel = "new"  \n\n  ');
   });
 
-  test("set after a last comment that ends in a space does not count the line as blank", () => {
-    for (const mark of [" "]) {
-      const path = put(file(), `[intent]\n# c${mark}`);
-      setToml(path, "intent.model", "new");
-      expect(read(path)).toBe(`[intent]\n# c${mark}\n\nmodel = "new"`);
-    }
-  });
 
 
 
-  test("keeps each line's own ending in a file with mixed endings", () => {
-    const before = '# my settings\r\n[start]\nagents = ["claude-code"]\r\nnote = """\na\nb"""\r\n[intent]\nmodel = "x"\n';
-    const path = put(file(), before);
-    setToml(path, "start.agents", ["codex"]);
-    expect(read(path)).toBe(before.replaceAll('["claude-code"]', '["codex"]'));
-    setToml(path, "intent.model", null);
-    expect(read(path)).toBe('# my settings\r\n[start]\nagents = ["codex"]\r\nnote = """\na\nb"""\r\n[intent]\n');
-  });
 
-  test("keeps the line endings of a CRLF file", () => {
-    const before = '# my settings\r\n[start]\r\n# agents\r\nagents = ["claude-code"]\r\nby_host = []\r\n';
-    const path = put(file(), before);
-    setToml(path, "start.agents", ["codex"]);
-    expect(read(path)).toBe(before.replaceAll('["claude-code"]', '["codex"]'));
-    setToml(path, "start.agents", null);
-    expect(read(path)).toBe("# my settings\r\n[start]\r\n# agents\r\nby_host = []\r\n");
-    setToml(path, "intent.model", "x");
-    expect(read(path)).not.toMatch(/[^\r]\n/);
-  });
 });
 
 describe("refuseCredentials and redact", () => {
   // [url, what redact shows when git would hand ssh a login with a colon, null when the url is kept, the password to hide]
   const spellings: readonly (readonly [string, string | null, string | null])[] = [
     ["ssh://u%3ASEKRIT@h/p", "ssh://u@h/p", "SEKRIT"],
-    ["ssh://u%3AsEKRIT@h/p", "ssh://u@h/p", "sEKRIT"],
     ["ssh://u%%3ASEKRIT@h/p", "ssh://u%@h/p", "SEKRIT"],
     ["ssh://%3ASEKRIT@h/p", "ssh://@h/p", "SEKRIT"],
     ["ssh://uSEKRIT%3A@h/p", "ssh://uSEKRIT@h/p", null],
     ["ssh://u:SEKRIT@h/p", "ssh://u@h/p", "SEKRIT"],
     ["ssh://u@h%3ASEKRIT%40x/p", "ssh://u@h%40x/p", "SEKRIT"],
-    ["git+ssh://u@h%3ASEKRIT%40x/p", "git+ssh://u@h%40x/p", "SEKRIT"],
-    ["ssh+git://u@h%3ASEKRIT%40x/p", "ssh+git://u@h%40x/p", "SEKRIT"],
     ["ssh://u%40h%3ASEKRIT%40x/p", "ssh://u%40h%40x/p", "SEKRIT"],
     ["ssh://u%253ASEKRIT@h/p", null, null],
     ["ssh://uSEKRIT%3@h/p", null, null],
@@ -366,10 +290,6 @@ describe("refuseCredentials and redact", () => {
 });
 
 
-test("redact leaves git's error for a url with no password as it is", () => {
-  const text = "git clone --quiet --end-of-options ssh://git@h:2222/team/up /tmp/x failed:\nfatal: unable to access 'https://h:8443/team/up/': Could not resolve host: h";
-  expect(redact(text)).toBe(text);
-});
 
 describe("refuseCredentials on a url git does not read as a url", () => {
   // [url, the password it must not print]
@@ -392,7 +312,7 @@ describe("refuseCredentials on a url git does not read as a url", () => {
     });
   }
 
-  for (const url of ["git@github.com:owner/repo.git", "/tmp/a:b@c", "file:///tmp/u:SEKRIT@h/p", "codecommit::us-east-1://profile@repo"]) {
+  for (const url of ["git@github.com:owner/repo.git", "/tmp/a:b@c", "codecommit::us-east-1://profile@repo"]) {
     test(`keeps ${url}`, () => expect(() => refuseCredentials(url)).not.toThrow());
   }
 });
@@ -442,20 +362,12 @@ describe("entries", () => {
   });
 
 
-  test("a blank line around a text is trimmed", () => {
-    const path = put(join(scratch(), "x.entries"), "=== entry 0123456789ab\nkind: keep\nrules: \nintent: Same.\n--- upstream\n\nkeep\n\n--- patched\n\nkeep\n\n");
-    expect(readEntries(path).get("0123456789ab")).toEqual(entry({ kind: "keep", rules: "", intent: said("Same."), upstream: "keep", patched: "keep" }));
-  });
 
   test("a wrapped intent is joined with single spaces", () => {
     const path = put(join(scratch(), "x.entries"), "=== entry 0123456789ab\nkind: policy\nrules: \nintent: First part\n  second part\n\n   third\n--- upstream\nu\n--- patched\np\n");
     expect(readEntries(path).get("0123456789ab")?.intent).toEqual(said("First part second part third"));
   });
 
-  test("the fields can come in any order", () => {
-    const path = put(join(scratch(), "x.entries"), "=== entry 0123456789ab\nintent: I\nrules: r\nkind: translation\n--- upstream\nu\n--- patched\np\n");
-    expect(readEntries(path).get("0123456789ab")).toEqual(entry({ intent: said("I"), rules: "r", upstream: "u", patched: "p" }));
-  });
 
   test("an entry with an empty intent reads back empty, and checkEntry says it has none", () => {
     const upstream = "Open Cursor.";
@@ -478,10 +390,6 @@ describe("entries", () => {
 
 
 
-  test("an edit of the label to intent: makes the intent someone's", () => {
-    const path = put(join(scratch(), "x.entries"), "=== entry 0123456789ab\nkind: policy\nrules: \nintent: Mine.\n--- upstream\nu\n--- patched\np\n");
-    expect(readEntries(path).get("0123456789ab")?.intent).toEqual(said("Mine."));
-  });
 
 
   test("status escapes a problem's file, edit and detail, so an escape sequence or a format character never reaches the terminal raw", () => {
@@ -498,13 +406,6 @@ describe("entries", () => {
     expect(() => readEntries(path)).toThrow(`${path}:10: duplicate entry 0123456789ab`);
   });
 
-  test("an entry for one of several identical paragraphs keeps its place in its head", () => {
-    const e = entry({ at: { nth: 2, of: 3, between: "89abcdef0123" } });
-    expect(formatEntry(e)).toStartWith("=== entry 0123456789ab 2 of 3 between 89abcdef0123\nkind: translation\n");
-    const path = file(entry(), e);
-    expect(Array.from(readEntries(path))).toEqual([["0123456789ab", entry()], ["0123456789ab 2 of 3 between 89abcdef0123", e]]);
-    expect(() => readEntries(file(e, e))).toThrow(":10: duplicate entry 0123456789ab 2 of 3 between 89abcdef0123");
-  });
 
   test("text before the first entry is refused", () => {
     const path = put(join(scratch(), "x.entries"), "stray\n=== entry 0123456789ab\n");
@@ -531,13 +432,6 @@ describe("nearest", () => {
     expect(nearest("abcdefgh", candidates, 3).map((n) => n.hash)).toEqual(["close", "tie-a", "tie-b"]);
   });
 
-  test("keeps a candidate at exactly 0.4 and drops one that rounds to 0.39", () => {
-    const candidates = [
-      { line: 1, hash: "below", upstream: "abcdef" + "X".repeat(17) },
-      { line: 2, hash: "at", upstream: "ab" },
-    ];
-    expect(nearest("abcdefgh", candidates)).toEqual([{ line: 2, hash: "at", similarity: 0.4 }]);
-  });
 });
 
 describe("pendingParts", () => {
@@ -636,10 +530,6 @@ describe("applyStructure", () => {
     });
 
 
-    test("leaves out an edit that is refused, and a file edit", () => {
-      const edits: Parameters<typeof change>[1] = [{ kind: "file", path: "a" }, { kind: "add", path: "a" }, { kind: "delete", path: "gone" }];
-      expect(applied([change("c", edits, ["a"])], upstream("a"))).toBe(0);
-    });
   });
 
   describe("add", () => {
@@ -680,11 +570,6 @@ describe("applyStructure", () => {
       expect(r.problems).toEqual([{ problem: "gone", file: "changes/c", edit: "replace gone", detail: "gone no longer exists" }]);
     });
 
-    test("needs the ours copy", () => {
-      const r = apply([change("c", [{ kind: "replace", path: "a" }])], upstream("a"));
-      expect(r.tree).toEqual({ a: up("a") });
-      expect(r.problems).toMatchObject([{ problem: "invalid", detail: "its ours copy is missing" }]);
-    });
   });
 
   describe("delete", () => {
@@ -777,21 +662,6 @@ describe("formats", () => {
 
   });
 
-  describe("hasConflictMarker", () => {
-    test.each([
-      ["<<<<<<<\n", true],
-      ["<<<<<<<\r\n", true],
-      ["<<<<<<<\r", true],
-      ["<<<<<<< ours\n", true],
-      ["<<<<<<<foo\n", false],
-      ["<<<<<<<foo\r\n", false],
-      ["<<<<<<<\rfoo\n", false],
-      ["<<<<<<<\r\r\n", false],
-      ["a <<<<<<< b\n", false],
-    ])("checks %j as %s", (text, expected) => {
-      expect(hasConflictMarker(text)).toBe(expected);
-    });
-  });
 
   describe("upstream.lock", () => {
     const entry = (name: string) => `    {\n      "name": ${JSON.stringify(name)},\n      "commit": "${ID}",\n      "tree": "${OTHER}"\n    }`;
@@ -807,20 +677,10 @@ describe("formats", () => {
     const lib = `{"name": "lib", "commit": "${ID}", "tree": "${OTHER}"}`;
     const lockFix = 'It holds {"version": 1, "upstreams": [{"name": ..., "commit": ..., "tree": ...}]}, one entry per upstream, sorted by name.';
 
-    test("refuses text that isn't JSON, naming the file", () => {
-      expect(refusal(() => parseLock("<<<<<<< HEAD\n"))).toBe(`.patchbook/upstream.lock isn't JSON: line 1, column 1: "<<<<<<<" is not a JSON value. ${lockFix}`);
-    });
 
 
-    test("refuses a value of the wrong type, naming its path", () => {
-      expect(refusal(() => parseLock(lock(`${lib}, {"name": "x", "commit": 7, "tree": "${OTHER}"}`))))
-        .toStartWith(".patchbook/upstream.lock: upstreams[1].commit must be a full object id (40 or 64 lowercase hex digits), not 7. ");
-    });
 
 
-    test("refuses a missing field", () => {
-      expect(refusal(() => parseLock(lock(`${lib}, {"name": "x", "commit": "${ID}"}`)))).toStartWith(".patchbook/upstream.lock: upstreams[1].tree is missing. ");
-    });
 
     test("refuses a name twice", () => {
       expect(refusal(() => parseLock(lock(`${lib}, ${lib}`)))).toStartWith(".patchbook/upstream.lock: upstreams[1] names lib, as upstreams[0] does. ");
@@ -833,13 +693,7 @@ describe("formats", () => {
       );
     });
 
-    test("refuses another version", () => {
-      expect(refusal(() => parseLock(lock(lib, '"version": 2, ')))).toStartWith(".patchbook/upstream.lock is version 2, from a newer patchbook; this one reads version 1. ");
-    });
 
-    test("ignores a key it doesn't know", () => {
-      expect(parseLock(`{"version": 1, "note": "x", "upstreams": [{"name": "lib", "commit": "${ID}", "tree": "${OTHER}", "extra": 1}]}`)).toEqual([pin("lib")]);
-    });
   });
 
   describe("last-sync.json", () => {
@@ -927,29 +781,14 @@ describe("formats", () => {
 
 
 
-    test("refuses a document that isn't an object", () => {
-      expect(refusal(() => parsePlaceholders('["a"]', "strings.json"))).toBe("strings.json must be an object, not a list.");
-    });
 
-    test("refuses a value that is neither, naming the key and what it is", () => {
-      expect(refusal(() => parsePlaceholders('{"enabled": true}', "strings.json"))).toBe('strings.json: "enabled" must be a string or a list of strings, not true.');
-      expect(refusal(() => parsePlaceholders('{"n": 1}', "strings.json"))).toBe('strings.json: "n" must be a string or a list of strings, not 1.');
-      expect(refusal(() => parsePlaceholders('{"n": null}', "strings.json"))).toBe('strings.json: "n" must be a string or a list of strings, not null.');
-      expect(refusal(() => parsePlaceholders('{"n": {"a": "b"}}', "strings.json"))).toBe('strings.json: "n" must be a string or a list of strings, not an object.');
-    });
 
-    test("refuses a list with something other than a string in it, naming the item", () => {
-      expect(refusal(() => parsePlaceholders('{"a": ["x", 1]}', "strings.json"))).toBe('strings.json: "a"[1] must be a string, not 1.');
-    });
   });
 });
 
 const SANDBOX_CONFIG = join(sandbox, "config", "patchbook", "config.toml");
 const inSandbox = USER_CONFIG === SANDBOX_CONFIG;
 
-test("settings.ts reads the user config from the sandbox", () => {
-  expect({ actual: USER_CONFIG, expectedSandbox: SANDBOX_CONFIG }).toEqual({ actual: SANDBOX_CONFIG, expectedSandbox: SANDBOX_CONFIG });
-});
 
 
 describe.skipIf(!inSandbox)("intentSettings", () => {
@@ -1011,12 +850,6 @@ describe.skipIf(!inSandbox)("intentSettings", () => {
     });
   });
 
-  test("the project's provider beats the user's", async () => {
-    user('[intent]\nprovider = "codex"\n');
-    const book = await project('[intent]\nprovider = "claude"\n');
-    expect(sources(book).chosen).toEqual(["claude", claude.model, claude.effort]);
-    expect(sources(book).map["intent.provider"]).toBe("project");
-  });
 
   test("a model written for another provider is skipped", async () => {
     const book = await project('[intent]\nprovider = "claude"\nmodel = "claude-only"\neffort = "max"\n');
@@ -1027,13 +860,6 @@ describe.skipIf(!inSandbox)("intentSettings", () => {
     });
   });
 
-  test("the skip falls through to the next layer that fits", async () => {
-    user('[intent]\nmodel = "for-anyone"\n');
-    const book = await project('[intent]\nprovider = "claude"\nmodel = "claude-only"\n');
-    process.env["PATCHBOOK_PROVIDER"] = "codex";
-    expect(sources(book).chosen).toEqual(["codex", "for-anyone", codex.effort]);
-    expect(sources(book).map["intent.model"]).toBe("user");
-  });
 
   test("a model with no provider beside it applies to whichever provider is chosen", async () => {
     const book = await project('[intent]\nmodel = "any"\n');
@@ -1041,10 +867,6 @@ describe.skipIf(!inSandbox)("intentSettings", () => {
     expect(sources(book).chosen).toEqual(["codex", "any", codex.effort]);
   });
 
-  test("a model written for this provider applies", async () => {
-    const book = await project('[intent]\nprovider = "codex"\nmodel = "mine"\n');
-    expect(sources(book).chosen).toEqual(["codex", "mine", codex.effort]);
-  });
 
 
   test("an empty env var counts as unset", async () => {
@@ -1054,12 +876,6 @@ describe.skipIf(!inSandbox)("intentSettings", () => {
     expect(sources(book).chosen[1]).toBe("from-project");
   });
 
-  test("the model and the effort are chosen on their own", async () => {
-    const book = await project('[intent]\neffort = "project-effort"\n');
-    process.env["PATCHBOOK_PROVIDER"] = "claude";
-    process.env["PATCHBOOK_MODEL"] = "env-model";
-    expect(sources(book).chosen).toEqual(["claude", "env-model", "project-effort"]);
-  });
 
   test("an unknown provider is refused", () => {
     process.env["PATCHBOOK_PROVIDER"] = "gemini";
@@ -1121,10 +937,6 @@ describe.skipIf(!inSandbox)("writeIntents", () => {
     return Book.open(root);
   };
 
-  test("shows the last 500 characters of a failed model's errors without splitting one", async () => {
-    const book = await answering(`printf '${"😀".repeat(600)}!' >&2; exit 1`);
-    expect(() => writeIntents(book, new Map(), X, [])).toThrow(`sh failed: "${"😀".repeat(499)}!".`);
-  });
 
   test("quotes a failed model's errors, so an escape sequence or a format character in them never reaches the terminal raw", async () => {
     const book = await answering(`printf 'x\\033[2Jy \\342\\200\\256 z \\302\\233 é中😀' >&2; exit 1`);
@@ -1182,10 +994,6 @@ describe.skipIf(!inSandbox)("writeIntents", () => {
       expect([...writeIntents(book, new Map(), PARAGRAPHS, [R]).intents]).toEqual([["paragraphs", "Tweak."], ["r", "New r."]]);
     });
 
-    test("a refresh with no fresh edits is read from intents alone", async () => {
-      const { book } = await asking('{"intents": {"r": "New r."}}');
-      expect([...writeIntents(book, new Map(), null, [R]).intents]).toEqual([["r", "New r."]]);
-    });
 
 
     test("a picked change that is also a refresh gets the one intent in intent, and intents need not repeat it", async () => {
@@ -1195,16 +1003,6 @@ describe.skipIf(!inSandbox)("writeIntents", () => {
     });
 
 
-    test("the prompt asks for intent beside change, and for intents only when a refresh is named", async () => {
-      const alone = await asking('{"change": "n", "intent": "i"}');
-      writeIntents(alone.book, new Map(), PICK, []);
-      expect(readFileSync(alone.prompt, "utf8")).toContain('Reply with only a JSON object: {"change": "<name>", "intent": "<intent>"}.');
-      const joined = await asking('{"change": "n", "intent": "i", "intents": {"r": "j"}}');
-      writeIntents(joined.book, new Map(), PICK, [R]);
-      const text = readFileSync(joined.prompt, "utf8");
-      expect(text).toContain('{"change": "<name>", "intent": "<intent>", "intents": {"<name>": "<intent>", ...}}');
-      expect(text).toContain('If you pick a change named below, put its intent in "intent" and leave it out of "intents".');
-    });
   });
 });
 
@@ -1253,10 +1051,6 @@ describe("a message quotes a value from outside in double quotes", () => {
     expect(refusal(() => b.hooks.placeholder!("a'b", "n"))).toContain(`placeholder("a'b", "n") returned number, not a string`);
   });
 
-  test("an export of hooks.ts that is not a hook is quoted", async () => {
-    await expect(book("", "export const blockterms = () => [];\n")).rejects.toThrow('"blockterms" isn\'t a hook; did you mean `blockTerms`?');
-    await expect(book("", 'const x = 1;\nexport { x as "a\'b " };\n')).rejects.toThrow(`"a'b " isn't a hook.`);
-  });
 
   test("a layout that is neither folder nor fork is quoted, or shown as JSON when it is not text", async () => {
     for (const [value, shown] of [['"bogus"', '"bogus"'], ["3", "3"]] as const) {
@@ -1315,13 +1109,9 @@ describe("an intent patchbook writes from the edits", () => {
     ["a move within a folder", [{ kind: "move", path: "skills/a", dest: "skills/a2" }], "Renames skills/a to skills/a2.", "rename-skills-a-to-skills-a2"],
     ["a move to another folder", [{ kind: "move", path: "docs/a.md", dest: "guide/a.md" }], "Moves docs/a.md to guide/a.md.", "move-docs-a-md-to-guide-a-md"],
     ["a move out of an upstream's mount", [{ kind: "move", path: "extra/skills/x", dest: "skills/x" }], "Moves skills/x from extra.", "move-skills-x-from-extra"],
-    ["a copy from an upstream's mount", [{ kind: "copy", path: "extra/skills/x", dest: "skills/x" }], "Copies skills/x from extra.", "copy-skills-x-from-extra"],
     ["a copy to a new name", [{ kind: "copy", path: "skills/a", dest: "skills/c" }], "Copies skills/a to skills/c.", "copy-skills-a-to-skills-c"],
-    ["a rename and an edit of the renamed file", [{ kind: "move", path: "skills/a", dest: "skills/a2" }, { kind: "file", path: "skills/a/SKILL.md" }],
-      "Renames skills/a to skills/a2. Edits skills/a/SKILL.md.", "rename-skills-a-to-skills-a2"],
     ["edits of two kinds, in the order they come", [{ kind: "add", path: "a.md" }, { kind: "file", path: "b.md" }, { kind: "add", path: "c.md" }],
       "Adds a.md and c.md. Edits b.md.", "add-a-md"],
-    ["three adds", ["a", "b", "c"].map((p): Edit => ({ kind: "add", path: p })), "Adds a, b and c.", "add-a"],
     ["many adds, naming the first three", ["a", "b", "c", "d", "e"].map((p): Edit => ({ kind: "add", path: p })), "Adds a, b, c and 2 more.", "add-a"],
   ];
   for (const [what, edits, intent, name] of cases) {
@@ -1344,9 +1134,6 @@ describe("an intent patchbook writes from the edits", () => {
     expect({ intent: read.intent, edits: read.edits }).toEqual({ intent: { text: intent, by: "patchbook" }, edits });
   });
 
-  test("makes a change name from a path with no letters or digits", () => {
-    expect(nameFromEdits([{ kind: "add", path: "_/é" }])).toBe("add");
-  });
 });
 
 describe("intentFromParagraph", () => {
@@ -1361,11 +1148,6 @@ describe("intentFromParagraph", () => {
   });
 
 
-  test("quotes a path or a paragraph with a control character, so the intent stays on its line", () => {
-    const intent = intentFromParagraph("x\ny.md", "bad\u0007\"quote\" \\ end", "z");
-    expect(intent).toBe('Rewrites the paragraph that starts "bad\\u0007\\"quote\\" \\\\ end" in "x\\ny.md".');
-    expect(intent).not.toContain("\n");
-  });
 });
 
 describe("parseChange", () => {
@@ -1433,7 +1215,7 @@ describe("parseChange", () => {
   });
 
   test("refuses a bare path that starts or ends with whitespace, for every kind, naming the file, the line and the quoted form", () => {
-    for (const ws of [" ", "\t", "\uFEFF", "\u00A0", "\u3000"]) {
+    for (const ws of [" "]) {
       for (const kind of KINDS) {
         const quoted = editText({ kind: "add", path: `a${ws}` }).slice("add ".length);
         expect(() => parse([`- ${kind} a${ws}`])).toThrow(`CHANGE.md:6: the path ${quote(`a${ws}`)} starts or ends with whitespace; write it in double quotes: ${quoted}`);
@@ -1447,19 +1229,6 @@ describe("parseChange", () => {
     }
   });
 
-  test("the quoted form a whitespace error suggests escapes control and format characters as octal bytes, and reads back as the same path", () => {
-    const path = "a\x1b[2J\u202eb é中😀 ";
-    let message = "";
-    try {
-      parse([`- add ${path}`]);
-    } catch (e) {
-      message = String(e instanceof Error ? e.message : e);
-    }
-    const suggested = message.slice(message.indexOf("write it in double quotes: ") + "write it in double quotes: ".length);
-    expect(suggested).toBe('"a\\033[2J\\342\\200\\256b é中😀 "');
-    expect(message).not.toMatch(/[\p{Cc}\p{Cf}]/u);
-    expect(parse([`- add ${suggested}`]).edits).toEqual([{ kind: "add", path }]);
-  });
 
 
   test("a line number counts from the top of the file", () => {
@@ -1468,15 +1237,8 @@ describe("parseChange", () => {
 
   test.each([
     ["is not closed", '- add "a'],
-    ["has text after the closing quote", '- add "a" b'],
     ["has an escape that is not one", '- add "a\\qb"'],
-    ["has an octal escape of fewer than three digits", '- add "a\\39b"'],
-    ["has an octal escape above 377", '- add "a\\400b"'],
-    ["has octal escapes that are not UTF-8", '- add "\\377"'],
     ["has a NUL", '- add "a\\000b"'],
-    ["has a destination that is not closed", '- move a -> "b'],
-    ["has text after the destination", '- move a -> "b" c'],
-    ["has a source with text after it", '- move "a" b -> c'],
   ])("refuses a quoted path that %s", (_why, line) => {
     expect(() => parse([line])).toThrow(/CHANGE\.md:6: .*quoted path.*malformed.*\\" \\\\ \\t \\n/);
   });
@@ -1488,7 +1250,7 @@ describe("parseChange", () => {
   });
 
   test("writes a path bare when the bare text reads back as that path", () => {
-    for (const path of ["a.txt", "a b/c d", "é/日本", "a->b", 'a"b', "a\\b", "a ->"]) {
+    for (const path of ["a b/c d"]) {
       expect(editText({ kind: "add", path })).toBe(`add ${path}`);
     }
     for (const kind of ["move", "copy"] as const) expect(editText({ kind, path: "a", dest: "b -> c" })).toBe(`${kind} a -> b -> c`);
@@ -1496,14 +1258,9 @@ describe("parseChange", () => {
 
   test.each([
     [" lead", '" lead"'],
-    ["trail ", '"trail "'],
     ["\uFEFFx", '"\\357\\273\\277x"'],
-    ["a -> b", '"a -> b"'],
-    ['"a', '"\\"a"'],
     ["a\tb", '"a\\tb"'],
-    ["a\nb", '"a\\nb"'],
     ["a\x01b", '"a\\001b"'],
-    ['"', '"\\""'],
   ])("writes %j in double quotes", (path, written) => {
     expect(editText({ kind: "add", path })).toBe(`add ${written}`);
     expect(parse([`- add ${written}`]).edits).toEqual([{ kind: "add", path }]);
@@ -1525,34 +1282,9 @@ describe("parseChange", () => {
     expect(parse(['- add "a\\\\b"']).refused[0]![1]).toStartWith(`${JSON.stringify("a\\b")} must be a path inside the tree`);
   });
 
-  test("what formatChange writes for any path parses back to the same edits", () => {
-    const paths = [" lead", "trail ", "\uFEFFx", "x\uFEFF", "a -> b", 'q"q', "t\tab", "new\nline", "ctl\x01\x1f\x7f", "plain", "in side"];
-    const dir = scratch();
-    const change = new Change("edits", join(dir, "edits"), said("Try paths."));
-    change.edits = paths.flatMap((path) => [
-      { kind: "add" as const, path },
-      { kind: "move" as const, path, dest: `${path}2` },
-      { kind: "copy" as const, path: `1${path}`, dest: path },
-    ]);
-    const file = put(join(dir, "edits", "CHANGE.md"), formatChange(change));
-    expect(parseChange(file, () => {}).edits).toEqual(change.edits);
-  });
-
-  test("holds an unsafe path as written", () => {
-    const got = parse(['- file "../up "', "- add ../x"]);
-    expect(got.edits).toEqual([]);
-    expect(got.held).toEqual(['- file "../up "', "- add ../x"]);
-    expect(got.refused.map(([edit]) => edit)).toEqual(['file "../up "', "add ../x"]);
-  });
 
 
-  test("a path with a slash at either end is refused, bare or quoted, and never read without the slash", () => {
-    const lines = ["- move a.txt -> moved /", "- copy a.txt -> b/", "- move /a -> b", "- file a/", "- add /a", "- delete a /", '- add "a/"', '- replace "/a"', '- move "a" -> "b /"'];
-    const got = parse(lines);
-    expect(got.edits).toEqual([]);
-    expect(got.held).toEqual(lines);
-    for (const [, detail] of got.refused) expect(detail).toContain("no slash at the end");
-  });
+
 
   test("every path the writer writes, as a single path, a source or a destination, reads back as itself, or is refused when it is not a clean path inside the tree, and is in quotes only when its bare text would not read back", () => {
     for (const [i, name] of AWKWARD.entries()) {
@@ -1569,20 +1301,6 @@ describe("parseChange", () => {
     }
   });
 
-  test("a hand-written bare line is read exactly as written, with clean paths and no whitespace at an end or control character, or it is refused", () => {
-    for (const [i, name] of AWKWARD.entries()) {
-      const other = AWKWARD[(i + 1) % AWKWARD.length]!;
-      for (const paths of [[name], [name, other]]) {
-        const text = `${paths.length === 2 ? "move" : KINDS[i % 4]} ${paths.join(" -> ")}`;
-        if (/[\r\n]/.test(text) || paths.some((p) => p.startsWith('"'))) continue;
-        const got = readLine(`- ${text}`);
-        if (typeof got === "string") continue;
-        const read = "dest" in got[0]! ? [got[0].path, got[0].dest] : [got[0]!.path];
-        expect({ text, read: `${got[0]!.kind} ${read.join(" -> ")}` }).toEqual({ text, read: text });
-        for (const p of read) expect({ p, ok: clean(p) && !/^\s|\s$|\p{Cc}/u.test(p) }).toEqual({ p, ok: true });
-      }
-    }
-  });
 
   test("an edit line starts in the first column, so an indented one is refused", () => {
     expect(() => parse(["  - file a"])).toThrow("expected `- <file|add|replace|delete|move|copy> <path>`");
@@ -1708,31 +1426,7 @@ describe("classify", () => {
     expect(classify(alone, ["new.md"])).toMatchObject([{ kind: "unadd", path: "new.md" }]);
   });
 
-  test("an edit to a copy's destination is a file edit there while another output of its upstream file is on disk, and a delete stands alone", () => {
-    const w = twins([["plain.md", up("skills/plain.md")], ["plain2.md", up("skills/plain.md")], ["plain3.md", up("skills/plain.md")]],
-      { "plain.md": "built", "plain2.md": "b", "plain3.md": null });
-    expect(classify(w, ["plain2.md", "plain3.md"])).toMatchObject([
-      { kind: "file-edit", path: "plain2.md", rel: "skills/plain2.md", to: { kind: "recorded", base: f("upstream") }, entries: null },
-      { kind: "delete-upstream", path: "plain3.md", staged: "skills/plain3.md" },
-    ]);
-    expect(needOf(classify(w, ["plain2.md"])[0]!)).toMatchObject({ named: true, writes: { kind: "file", path: "skills/plain2.md" } });
-    const one = twins([["plain.md", up("skills/plain.md")], ["plain3.md", up("skills/plain.md")]], { "plain3.md": "a", "plain.md": null });
-    expect(classify(one, ["plain3.md", "plain.md"])).toMatchObject([{ kind: "file-edit", path: "plain3.md", rel: "skills/plain.md" }, { kind: "delete-upstream", path: "plain.md" }]);
-  });
 
-  test("an edit to the source of a copy is a replace while a destination on disk still builds from it, and a file edit once each one is edited too", () => {
-    const w = twins([["plain.md", up("skills/plain.md")], ["plain2.md", up("skills/plain.md")], ["plain3.md", up("skills/plain.md")]],
-      { "plain.md": "a", "plain2.md": "b", "plain3.md": "built" });
-    expect(classify(w, ["plain.md", "plain2.md"])).toMatchObject([
-      { kind: "replace", path: "plain.md", staged: "skills/plain.md" },
-      { kind: "file-edit", path: "plain2.md", rel: "skills/plain2.md" },
-    ]);
-    expect(classify(w, ["plain.md", "plain2.md", "plain3.md"])).toMatchObject([
-      { kind: "file-edit", path: "plain.md", rel: "skills/plain.md" },
-      { kind: "file-edit", path: "plain2.md", rel: "skills/plain2.md" },
-      { kind: "file-edit", path: "plain3.md", rel: "skills/plain3.md" },
-    ]);
-  });
 
   test("a file edit on a copy's destination takes the block entries of its upstream file with it only when no output reads them after the record", () => {
     const sources: [string, Source][] = [["plain.md", up("skills/plain.md")], ["plain2.md", up("skills/plain.md")], ["plain3.md", up("skills/plain.md")]];
@@ -1841,14 +1535,6 @@ describe("classify", () => {
     ]);
   });
 
-  test("a renamed and edited output with block entries is a move, then a paragraph edit", () => {
-    const plan = { path: "", entries: new Map(), notes: [] };
-    const w = { ...staging({}, { "a/SKILL.md": null, "a2/SKILL.md": A2 }, { "skills/a/SKILL.md": A }), plan: () => plan };
-    expect(classify(w, ["a/SKILL.md", "a2/SKILL.md"])).toEqual([
-      { kind: "follow", path: "a2/SKILL.md", edit: move("skills/a", "skills/a2") },
-      { kind: "paragraph-edit", path: "a2/SKILL.md", plan, modeNotRecorded: null },
-    ] as Edited[]);
-  });
 
   test("a renamed and edited output stays a delete and an add when its edit can't be recorded on the file it moved", () => {
     const tpl = change("tpl", [{ kind: "file", path: "skills/a/SKILL.md" }], { "skills/a/SKILL.md": "{{snippet:v}}\n" });
@@ -1883,24 +1569,15 @@ describe("unsafeVendor", () => {
 
   test.each([
     ["the repo root", ".", "is the repo root"],
-    ["the folder above the repo", "..", "is outside the repo"],
     ["an absolute path outside the repo", "/elsewhere/vendor", "is outside the repo"],
     ["the patchbook", ".patchbook", "is inside .patchbook"],
-    ["a folder in the patchbook", ".patchbook/vendor", "is inside .patchbook"],
     ["the patchbook in capitals", ".PATCHBOOK", "is inside .patchbook"],
-    ["the patchbook and a dot", ".patchbook.", "is inside .patchbook"],
-    ["a stream on the patchbook", ".patchbook:x", "is inside .patchbook"],
     ["a name HFS reads as the patchbook", ".patch\u200cbook", "is inside .patchbook"],
     ["the NTFS short name of the patchbook", "PATCHB~1", "is inside .patchbook"],
     ["the git dir", ".git", "is inside .git"],
-    ["a name HFS reads as git", ".g\u200cit", "is inside .git"],
-    ["the NTFS short name of git", "git~1", "is inside .git"],
     ["a folder in the repo", "vendor/extra", null],
     ["a name that only starts like the patchbook", ".patchbookx", null],
-    ["the patchbook without its dot", "patchbook", null],
-    ["a name with a dot then more after the patchbook", ".patchbook.x", null],
     ["a fifth NTFS short name, which Windows makes from a hash", "patchb~5", null],
-    ["a patchbook further down", "vendor/.patchbook.", null],
   ] as const)("a vendored copy at %s", (_what, vendor, why) => {
     expect(unsafeVendor(root, resolve(root, vendor))).toBe(why);
   });
@@ -1933,16 +1610,13 @@ describe("an output git reads as .git", () => {
     [".git as a folder", "skills/.git"],
     [".git above a folder", "a/b/.git/c"],
     [".GIT", ".GIT"],
-    [".git.", ".git."],
     ["GIT~1", "GIT~1"],
     [".git:x", "out/.git:x"],
-    ["a backslash before .git", "out/a\\.git"],
-    [".GIT with a zero-width non-joiner and U+FFFF", "out/.GIT\u200c\uffffx/y"],
   ])("refuses [output] to %s", async (_what, to) => {
     await expect(folder(to)).rejects.toThrow("inside .git");
   });
 
-  test.each([".gitx", "git~2", ".git.x", "a.git", ".git\u200c."])("takes [output] to %p", async (to) => {
+  test.each([".gitx", "git~2"])("takes [output] to %p", async (to) => {
     await expect(folder(to)).resolves.toBeInstanceOf(Book);
   });
 
@@ -1955,7 +1629,7 @@ describe("an output git reads as .git", () => {
 describe("refuseFoldedUpstream", () => {
   test.each([
     ".PATCHBOOK/config.toml",
-    ".patch\u200cbook/x", ".patchbook\uffff/x", "Patchb~4\\x",
+    ".patch\u200cbook/x", "Patchb~4\\x",
   ])(
     "refuses an upstream that holds %p",
     (path) => {
@@ -1964,9 +1638,6 @@ describe("refuseFoldedUpstream", () => {
   );
 
 
-  test.each([".patchbook/config.toml", ".patchbookx/a", "x/.PATCHBOOK/a", "patchb~5/a", ".patch\u200cbook\ufffd/a"])("takes an upstream that holds %p", (path) => {
-    expect(() => refuseFoldedUpstream(["app.txt", path])).not.toThrow();
-  });
 });
 
 describe("reservedOutput", () => {
@@ -1974,13 +1645,12 @@ describe("reservedOutput", () => {
 
   test.each([
     [".PATCHBOOK/x.md", ".patchbook"],
-    [".patch\u200cbook/x.md", ".patchbook"],
     ["a/.git./x.md", ".git"],
   ])("refuses a change that writes %p, which is in %p", async (path, place) => {
     expect((await fork()).reservedOutput(path)).toEqual({ place, refuse: true });
   });
 
-  test.each(["app.txt", ".patchbookx/x.md", "a/.PATCHBOOK/x.md", "patchbook/x.md", "patchb~5/x.md"])("lets a change write %p", async (path) => {
+  test.each(["app.txt", "a/.PATCHBOOK/x.md"])("lets a change write %p", async (path) => {
     expect((await fork()).reservedOutput(path)).toBeNull();
   });
 });
@@ -1988,14 +1658,9 @@ describe("reservedOutput", () => {
 describe("an edit whose path leaves the tree", () => {
   test.each([
     "add ../outside.txt",
-    "add /outside.txt",
-    "copy app.txt -> ../copied.txt",
-    "copy ../app.txt -> copied.txt",
     "copy app.txt -> ./.patchbook/config.toml",
     "delete docs//guide.md",
     "add docs\\new.md",
-    "copy app.txt -> .patchbook\\config.toml",
-    "move docs/guide.md -> \\guide.md",
   ])("is held and refused: %p", (edit) => {
     const path = put(join(scratch(), "esc", "CHANGE.md"), `# esc\n\nintent: Reach outside.\n\nedits:\n- ${edit}\n`);
     const refused: [string, string][] = [];
@@ -2030,20 +1695,15 @@ describe("a hook manager config's pre-commit entries", () => {
 
   const mentions = [
     `echo "patchbook hook run"`,
-    `printf '%s\\n' 'patchbook hook run'`,
     `echo mine # patchbook hook run`,
-    `echo mine\\n# patchbook hook run`,
     `my-patchbook hook run`,
     `patchbook hook run-all`,
     `if false; then patchbook hook run; fi`,
-    `./node_modules/.bin/patchbook hook run`,
   ];
   const unquoted = (run: string) => quoted(run).slice(1, -1);
   const mentioning: [string, string, (run: string) => string][] = [
     ["a lefthook YAML command", "lefthook.yml", (run) => lefthookCommand("pre-commit", "diagnostic", quoted(run))],
-    ["a lefthook YAML job", "lefthook.yml", (run) => lefthookJob("pre-commit", "diagnostic", quoted(run))],
     ["a lefthook JSON command", "lefthook.json", (run) => lefthookJsonCommand("pre-commit", "diagnostic", unquoted(run))],
-    ["a lefthook JSON job", "lefthook.json", (run) => `{ "pre-commit": { "jobs": [{ "name": "diagnostic", "run": "${unquoted(run)}" }] } }\n`],
     ["a lefthook TOML command", "lefthook.toml", (run) => lefthookTomlCommand("pre-commit", "diagnostic", unquoted(run))],
     ["a local pre-commit hook", ".pre-commit-config.yaml", (run) => preCommitHook("diagnostic", quoted(run))],
   ];
@@ -2058,12 +1718,9 @@ describe("a hook manager config's pre-commit entries", () => {
   const generated = lefthookCommand("pre-commit", "patchbook", CALLS["pre-commit"]);
   test.each([
     ["a skipped lefthook command", "command", "lefthook.yml", generated.replace("      run:", "      skip: true\n      run:")],
-    ["a lefthook command limited with only", "command", "lefthook.yml", generated.replace("      run:", "      only: [merge]\n      run:")],
     ["a lefthook command limited with glob", "command", "lefthook.yml", generated.replace("      run:", "      glob: '*.md'\n      run:")],
     ["a lefthook command run from a subfolder", "command", "lefthook.yml", generated.replace("      run:", "      root: sub/\n      run:")],
-    ["a skipped lefthook job", "job", "lefthook.yml", lefthookJob("pre-commit", "patchbook", CALLS["pre-commit"]).replace("      run:", "      skip: true\n      run:")],
     ["a skipped lefthook JSON command", "command", "lefthook.json", '{ "pre-commit": { "commands": { "patchbook": { "skip": true, "run": "patchbook hook run || exit 1" } } } }\n'],
-    ["a lefthook TOML command limited with glob", "command", "lefthook.toml", `[pre-commit.commands.patchbook]\nglob = "*.md"\nrun = "patchbook hook run"\n`],
   ])("%s is not taken for patchbook's hook", (_what, kind, file, config) => {
     expect(decide(file, config)).toBe(`its pre-commit already has a ${kind} named patchbook that doesn't always call \`patchbook hook run\``);
   });

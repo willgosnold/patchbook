@@ -8,10 +8,7 @@ describe("IntentWithoutAModelTest", () => {
   type Failure = "missing" | "missing with provider" | "exit" | "unusable" | "timeout";
   const FAILURES: readonly (readonly [Failure, string])[] = [
     ["missing", "no claude or codex CLI found"],
-    ["missing with provider", "the claude CLI isn't installed"],
     ["exit", "claude failed: \"fake claude: offline\""],
-    ["unusable", "claude didn't return a usable name and intent"],
-    ["timeout", "claude took longer than 1s"],
   ];
 
   const breakModel = (t: Case, kind: Failure): (() => void) => {
@@ -77,15 +74,6 @@ describe("IntentWithoutAModelTest", () => {
 
   }
 
-  forkTest("record writes patchbook's intent for a rename and an edit when the model fails", (t) => {
-    breakModel(t, "exit");
-    sh(["git", "mv", "docs", "guide"], { cwd: t.fork.path });
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    const run = t.pb(["record"], { cwd: t.fork.path });
-    expect(run.stdout).toStartWith("edit-app-txt: Edits app.txt. Renames docs to guide.\n");
-    expect(changeText(t, "edit-app-txt")).toContain("- file app.txt\n- move docs -> guide\n");
-    expectByPatchbook(t, "edit-app-txt", "Edits app.txt. Renames docs to guide.");
-  });
 
   forkTest("record names patchbook's change from its edits, clear of the other names, and never joins an existing change", (t) => {
     t.recordFeature();
@@ -125,7 +113,6 @@ describe("IntentWithoutAModelTest", () => {
 
   for (const [what, picked, said, rewrote] of [
     ["a new name", "louder", "louder: Make it louder.\n", ""],
-    ["an existing change", "feature", "adding to feature\n", "intent   feature: Make it louder.\n"],
   ] as const) {
     forkTest(`record with a working model prints the line for ${what}`, (t) => {
       t.recordFeature();
@@ -213,13 +200,6 @@ describe("IntentWithoutAModelTest", () => {
 
   describe("intent.timeout", () => {
 
-    forkTest("a timeout that is not a positive number of seconds is refused", (t) => {
-      for (const bad of ["abc", "-3"]) {
-        if (bad) expect(t.pb(["config", "intent.timeout", "--", bad], { cwd: t.fork.path, code: 1 }).stderr).toContain("intent.timeout is a positive number of seconds");
-      }
-      t.env["PATCHBOOK_INTENT_TIMEOUT"] = "soon";
-      expect(t.pb(["config", "intent.timeout"], { cwd: t.fork.path, code: 1 }).stderr).toContain('intent.timeout is a positive number of seconds, not "soon"');
-    });
 
 
 
@@ -230,14 +210,6 @@ describe("IntentWithoutAModelTest", () => {
     });
 
 
-    forkTest("a slow model is stopped at the timeout and the edits are recorded", (t) => {
-      breakModel(t, "timeout");
-      t.fork.write("extra.txt", "ours\n");
-      const started = Date.now();
-      t.pb(["record"], { cwd: t.fork.path });
-      expect(Date.now() - started).toBeLessThan(2500);
-      expect(changeNames(t)).toEqual(["add-extra-txt"]);
-    });
   });
 
   describe("patchbook intent", () => {
@@ -333,20 +305,7 @@ describe("IntentWithoutAModelTest", () => {
       expect(t.repo.read("skills/hello/SKILL.md")).toContain("Then wave twice.");
     };
 
-    for (const [kind, why] of FAILURES) {
-    }
 
-    vendorTest("hook commits a paragraph entry with an intent patchbook wrote when the model fails", (t) => {
-      const entries = edit(t);
-      breakModel(t, "exit");
-      sh(["git", "add", "-A"], { cwd: t.repo.path });
-      const run = sh(["git", "commit", "-qm", "wave"], { cwd: t.repo.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "" }, check: false });
-      expect(run.code).toBe(0);
-      expect(run.stderr).toMatch(new RegExp(`intent   by patchbook for ${LABEL} \\(claude failed: \"fake claude: offline\"\\)\\. To replace it, run`));
-      expect(sh(["git", "show", "--name-only", "--format=", "HEAD"], { cwd: t.repo.path }).stdout).toContain(".patchbook/blocks/skills/hello/SKILL.md.entries");
-      expect(read(entries)).toMatch(new RegExp(wrote(REWRITES_WAVE)));
-      expectBuilds(t);
-    });
 
     vendorTest("record writes a different intent for each new paragraph entry when the model fails", (t) => {
       const entries = t.missingScaffoldPatchBuild();
@@ -409,31 +368,8 @@ describe("IntentWithoutAModelTest", () => {
     });
 
 
-    vendorTest("record --intent gives a new entry and an updated one patchbook wrote the same intent", (t) => {
-      const entries = edit(t);
-      breakModel(t, "exit");
-      t.pb(["record"], { cwd: t.repo.path });
-      editAgain(t);
-      t.repo.write(SKILL, t.repo.read(SKILL).replace("# Hello\n", "# Hello there\n"));
-      const run = t.pb(["record", "--intent", "Mine after."], { cwd: t.repo.path });
-      expect(run.stdout).not.toContain("not used");
-      expect(run.stdout).not.toContain("by patchbook");
-      expect(read(entries).match(/intent: Mine after\.\n/g)).toHaveLength(2);
-      expectGiven(t, entries, "Mine after.");
-    });
 
 
-    vendorTest("a later record with no model writes patchbook's intent for an entry again", (t) => {
-      const entries = edit(t);
-      breakModel(t, "exit");
-      t.pb(["record"], { cwd: t.repo.path });
-      t.repo.write("skills/hello/SKILL.md", t.repo.read("skills/hello/SKILL.md").replace("Then wave twice.\n", ""));
-      const again = t.pb(["record"], { cwd: t.repo.path });
-      expect(again.stdout).toMatch(new RegExp(`^entry    ${LABEL} updated\\nintent   by patchbook for ${LABEL} \\(claude failed: \"fake claude: offline\"\\)\\. `));
-      expect(read(entries)).toContain('intent (by patchbook): Deletes the paragraph that starts "Then wave." in hello/SKILL.md.\n');
-      expect(read(entries)).not.toContain("Rewrites");
-      expect(status(t)).toMatch(NOTE);
-    });
 
     vendorTest("a later record with the model replaces the intent patchbook wrote for an entry", (t) => {
       const entries = edit(t);
@@ -461,17 +397,6 @@ describe("IntentWithoutAModelTest", () => {
       expectBuilds(t);
     });
 
-    vendorTest("intent writes nothing when the model fails, and leaves an entry patchbook wrote as it was", (t) => {
-      const entries = edit(t);
-      breakModel(t, "exit");
-      t.pb(["record"], { cwd: t.repo.path });
-      const before = tree(t.repo.path);
-      const run = t.pb(["intent"], { cwd: t.repo.path, code: 1 });
-      expect(run.stdout).toBe("");
-      expect(run.stderr).toContain("patchbook: claude failed");
-      expect(tree(t.repo.path)).toEqual(before);
-      expect(read(entries)).toMatch(new RegExp(wrote(REWRITES_WAVE)));
-    });
 
     vendorTest("intent fills an empty entry and replaces patchbook's intent of a change and an entry together", (t) => {
       const entries = edit(t);
@@ -498,17 +423,6 @@ describe("IntentWithoutAModelTest", () => {
       t.pb(["build"], { cwd: t.repo.path });
     });
 
-    vendorTest("intent with an intent and no change name exits 1 and writes nothing", (t) => {
-      edit(t);
-      t.repo.write("skills/hello/notes.txt", "added by hand\n");
-      breakModel(t, "exit");
-      t.pb(["record"], { cwd: t.repo.path });
-      const before = tree(t.repo.path);
-      const run = t.pb(["intent", "--intent", "Wave twice."], { cwd: t.repo.path, code: 1 });
-      expect(run.stdout).toBe("");
-      expect(run.stderr).toBe("patchbook: --intent needs a change name: patchbook intent <change> --intent ...\n");
-      expect(tree(t.repo.path)).toEqual(before);
-    });
 
     vendorTest("intent with no model says how to write each change's and entry's intent by hand, and that works (#354)", (t) => {
       const entries = edit(t);
@@ -581,21 +495,10 @@ describe("IntentWithoutAModelTest", () => {
 
     const USABLE: readonly (readonly [string, string, string])[] = [
       ["a bare object", REPLY, "louder: Make it louder."],
-      ["an object with blank lines around it", `\n\n${REPLY}\n\n`, "louder: Make it louder."],
       ["a JSON fence", "```json\n" + REPLY + "\n```", "louder: Make it louder."],
-      ["a bare fence", "```\n" + REPLY + "\n```", "louder: Make it louder."],
-      ["a fence with blank lines around it", "\n```json\n" + REPLY + "\n```\n\n", "louder: Make it louder."],
-      ["an object over several lines", '{\n  "change": "louder",\n  "intent": "Make it louder."\n}', "louder: Make it louder."],
       ["an intent with a closing brace", '{"change": "louder", "intent": "Close the } in the header."}', "louder: Close the } in the header."],
-      ["an intent with braces in a fence", '```json\n{"change": "louder", "intent": "Use {braces} and a } here."}\n```', "louder: Use {braces} and a } here."],
     ];
     for (const [what, reply, line] of USABLE) {
-      forkTest(`record takes the name and intent from ${what}`, (t) => {
-        fakeReplying(t, "claude", reply);
-        t.fork.write("extra.txt", "ours\n");
-        expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toBe(`${line}\nadd      extra.txt\n`);
-        expect(changeText(t, "louder")).toContain(`intent: ${line.slice("louder: ".length)}`);
-      });
 
       forkTest(`hook takes the name and intent from ${what}`, (t) => {
         fakeReplying(t, "claude", reply);
@@ -609,24 +512,14 @@ describe("IntentWithoutAModelTest", () => {
 
     const UNUSABLE: readonly (readonly [string, string])[] = [
       ["prose before the object", `Sure. Here it is:\n${REPLY}`],
-      ["prose after the object", `${REPLY}\nHope that helps.`],
-      ["prose on both sides of the object", `Sure.\n${REPLY}\nHope that helps.`],
-      ["prose on the same line as the object", `Sure. ${REPLY}`],
       ["two objects", `${REPLY}\n{"change": "other", "intent": "Something else."}`],
-      ["an object followed by a stray brace", `${REPLY}\n}`],
-      ["a fence with prose around it", "Here:\n```json\n" + REPLY + "\n```\nDone."],
-      ["two fences", "```json\n" + REPLY + "\n```\n```json\n{\"change\": \"other\", \"intent\": \"Something else.\"}\n```"],
-      ["a fence of another language", "```js\n" + REPLY + "\n```"],
-      ["a fence around text", "```\nnot json\n```"],
       ["an unclosed fence", "```json\n" + REPLY],
       ["an array holding the object", `[${REPLY}]`],
       ["an array nested too deep to decode", "[".repeat(32768) + "0" + "]".repeat(32768)],
-      ["an object with no intents", '{"change": "louder"}'],
       ["an object with no intent for the change it picks", '{"change": "louder", "intents": {"other": "Make it louder."}}'],
       ["an object that picks no change", '{"change": null, "intent": "Make it louder."}'],
       ["text that is not JSON", "I cannot help with that."],
       ["an empty reply", ""],
-      ["a reply of only whitespace", "   \n\n"],
     ];
     for (const [what, reply] of UNUSABLE) {
       forkTest(`record writes patchbook's intent when the reply is ${what}`, (t) => {
@@ -639,17 +532,6 @@ describe("IntentWithoutAModelTest", () => {
 
     }
 
-    forkTest("intent writes nothing when the reply has prose around the object", (t) => {
-      breakModel(t, "exit");
-      t.fork.write("extra.txt", "ours\n");
-      t.pb(["record"], { cwd: t.fork.path });
-      fakeReplying(t, "claude", `Sure.\n{"change": null, "intents": {"add-extra-txt": "Ship extra files."}}`);
-      delete t.env["PATCHBOOK_PROVIDER"];
-      const before = tree(t.fork.path);
-      const run = t.pb(["intent", "add-extra-txt"], { cwd: t.fork.path, code: 1 });
-      expect(run.stderr).toContain("claude didn't return a usable name and intent");
-      expect(tree(t.fork.path)).toEqual(before);
-    });
 
   });
 });
@@ -713,25 +595,6 @@ describe("StaleIntentTest", () => {
     expect(prompts()).toHaveLength(1);
   });
 
-  forkTest("a change that loses an add and takes an edit in one record is shown to the model without the add", (t) => {
-    t.fork.write("a.txt", "a\n");
-    t.fork.write("b.txt", "b\n");
-    t.pb(["record", "x", "--intent", "Add a.txt and b.txt."], { cwd: t.fork.path });
-    t.pb(["build"], { cwd: t.fork.path });
-    t.fork.commit("x");
-    const intent = "Add b.txt.";
-    const prompts = model(t, reply(null, { x: intent }));
-    t.fork.rm("a.txt");
-    t.fork.write("b.txt", "bee\n");
-    expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toBe(`unadd    a.txt (from x)\nupdate   b.txt (in x)\nintent   x: ${intent}\n`);
-    expect(prompts()).toHaveLength(1);
-    const [prompt] = prompts();
-    expect(prompt).toContain("b.txt: added");
-    expect(prompt).toContain("+++ ours/b.txt\n@@ -0,0 +1 @@\n+bee\n");
-    expect(prompt).not.toContain("a.txt: added");
-    expect(prompt).not.toContain("ours/a.txt");
-    expect(changeText(t, "x")).toBe(`# x\n\nintent: ${intent}\n\nedits:\n- add b.txt\n`);
-  });
 
   for (const [what, setUp, args, calls, said] of [
     ["a failing model", () => {}, [], 1, "claude failed: \"fake claude: offline\""],

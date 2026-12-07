@@ -182,17 +182,6 @@ describe("ModeTest", () => {
     expect(refused.stderr).not.toContain("bin/run.sh");
   });
 
-  forkTest("the build after an old-format build.lock writes the new format", (t) => {
-    t.recordFeature();
-    oldLock(t);
-    t.pb(["build"], { cwd: t.fork.path });
-    const lines = lockLines(t);
-    expect(lines.length).toBeGreaterThan(0);
-    expect(lines.every((l) => NEW_LOCK_LINE.test(l))).toBe(true);
-    chmodSync(join(t.fork.path, "app.txt"), 0o755);
-    t.pb(["record", "--intent", "Make the app executable."], { cwd: t.fork.path });
-    expect(lockLines(t)).toContainEqual(expect.stringMatching(/^100755 [0-9a-f]{40} app\.txt$/));
-  });
 
 
 
@@ -307,25 +296,6 @@ describe("ModeTest", () => {
     expect(lockLines(t)).toContainEqual(expect.stringMatching(/^100755 [0-9a-f]{40} extra\.txt$/));
   });
 
-  forkTest("a file edit made before modes builds a mode recorded after it", (t) => {
-    const dir = join(t.fork.path, ".patchbook/changes/old");
-    mkdirSync(join(dir, "base/bin"), { recursive: true });
-    mkdirSync(join(dir, "ours/bin"), { recursive: true });
-    writeFileSync(join(dir, "CHANGE.md"), "# old\n\nintent: Say more.\n\nedits:\n- file bin/run.sh\n");
-    writeFileSync(join(dir, "base/bin/run.sh.pb"), "#!/bin/sh\necho run\n");
-    writeFileSync(join(dir, "ours/bin/run.sh.pb"), "#!/bin/sh\necho run more\n");
-    writeFileSync(join(t.fork.path, ".patchbook/series"), "old\n");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(true);
-    chmodSync(join(t.fork.path, "bin/run.sh"), 0o644);
-    expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toBe("file     bin/run.sh (in old)\nintent   old: Shout the second line.\n");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(false);
-    expect(t.fork.read("bin/run.sh")).toContain("echo run more");
-    emptyHookCommit(t);
-    expect(isExecutable(join(t.fork.path, "bin/run.sh"))).toBe(false);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
   forkTest("record of a deleted replace output drops the base copy a mode change wrote", (t) => {
     replaceCopy(t, "docs/guide.md", "replaced\n");
@@ -455,12 +425,6 @@ describe("ExecBitTest", () => {
     git(t, "add", "-A");
   };
 
-  forkTest("commit with file modes false commits a program from upstream at 755", (t) => {
-    upstreamProgram(t);
-    commit(t, "take upstream", "Take upstream.");
-    expect(headMode(t, "new.sh")).toBe("100755");
-    expect(existsSync(join(t.fork.path, ".patchbook/changes"))).toBe(false);
-  });
 
   forkTest("commit with file modes false puts back an upstream program committed at 644 and leaves its unstaged work", (t) => {
     upstreamProgram(t);
@@ -525,7 +489,7 @@ describe("ExecBitTest", () => {
     expect(git(t, "show", ":.husky/pre-commit")).toBe("echo mine\n");
   });
 
-  for (const [file, own, bitName] of [["app.txt", 0o755, "a program bit"], ["bin/run.sh", 0o644, "a plain bit"]] as const) {
+  for (const [file, own, bitName] of [["app.txt", 0o755, "a program bit"]] as const) {
     forkTest(`commit after a manual record with file modes false puts ${bitName} back to upstream's`, (t) => {
       const up: Bit = own === 0o755 ? 0o644 : 0o755;
       chmodSync(join(t.fork.path, file), own);

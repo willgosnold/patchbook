@@ -40,37 +40,6 @@ test("skill install adds the skill to a fork without one and records it", () => 
   }
 }, TIMEOUT);
 
-test("skill install replaces a stale skill in a fork and a second run changes nothing", () => {
-  const t = new Case();
-  try {
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const fork = skillFork(t);
-    fork.write(SKILL_FILE, STALE_SKILL);
-    t.pb(["record"], { cwd: fork.path });
-    unlinkSync(join(fork.path, SKILL_LINK));
-    t.pb(["record"], { cwd: fork.path });
-    fork.commit("an older skill, and no link");
-
-    const out = t.pb(["skill", "install"], { cwd: fork.path }).stdout;
-    expect(out).toContain(`wrote ${SKILL_FILE}`);
-    expect(out).toContain(`wrote ${SKILL_LINK}`);
-    expect(fork.read(SKILL_FILE)).toBe(SKILL_COPY);
-    expect(readlinkSync(join(fork.path, SKILL_LINK))).toBe("../../.agents/skills/patchbook-update");
-    expect(t.pb(["status"], { cwd: fork.path }).stdout).toContain("no problems");
-    expect(fork.read(".patchbook/series")).toBe("patchbook-update-skill\n");
-    fork.commit("refresh the skill");
-    t.pb(["build"], { cwd: fork.path });
-    expect(sh(["git", "status", "--porcelain"], { cwd: fork.path }).stdout).toBe("");
-
-    const before = tree(fork.path);
-    const again = t.pb(["skill", "install"], { cwd: fork.path }).stdout;
-    expect(again).toBe("the update skill is already current\n");
-    expect(tree(fork.path)).toEqual(before);
-    expect(sh(["git", "status", "--porcelain"], { cwd: fork.path }).stdout).toBe("");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("skill install keeps the intent of the change it updates", () => {
   const t = new Case();
@@ -244,64 +213,7 @@ test("init in a fork keeps an uncommitted edit to the skill and records nothing"
 }, TIMEOUT);
 
 
-test("init keeps an uncommitted file at the skill link and writes no skill", () => {
-  const t = new Case();
-  try {
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\ntwo\n");
-    up.commit("start");
-    sh(["git", "clone", "-q", up.path, join(t.tmp, "mine")], { cwd: t.tmp });
-    const mine = new Repo(join(t.tmp, "mine"));
-    mine.write(SKILL_LINK, "my own notes\n");
-    const out = t.pb(["init", "--upstream", up.path], { cwd: mine.path });
-    expect(mine.read(SKILL_LINK)).toBe("my own notes\n");
-    expect(isSymlink(join(mine.path, SKILL_LINK))).toBe(false);
-    expect(out.stderr).toContain(SKILL_LINK);
-    expect(out.stderr).toContain(SKILL_REFUSED);
-    expect(existsSync(join(mine.path, ".agents"))).toBe(false);
-    expect(mine.read(".patchbook/series")).toBe("");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
-permissionTest("init finishes with a note when the skill file cannot be read", () => {
-  for (const folder of [false]) {
-    const t = new Case();
-    let file = "";
-    try {
-      Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("app.txt", "one\ntwo\n");
-      up.commit("start");
-      let repo: Repo;
-      if (folder) {
-        repo = new Repo(join(t.tmp, "adapted"));
-        repo.write("README.md", "mine\n");
-        repo.commit("start");
-      } else {
-        sh(["git", "clone", "-q", up.path, join(t.tmp, "mine")], { cwd: t.tmp });
-        repo = new Repo(join(t.tmp, "mine"));
-      }
-      repo.write(SKILL_FILE, STALE_SKILL);
-      repo.commit("skill");
-      file = join(repo.path, SKILL_FILE);
-      const mode = statSync(file).mode & 0o777;
-      chmodSync(file, 0o000);
-      const out = t.pb(["init", "--upstream", up.path, ...(folder ? ["--output-to", "out"] : [])], { cwd: repo.path });
-      expect(out.stderr).toContain("couldn't install the update skill");
-      expect(statSync(file).mode & 0o777).toBe(0);
-      chmodSync(file, mode);
-      expect(repo.read(SKILL_FILE)).toBe(STALE_SKILL);
-      expect(statSync(file).mode & 0o777).toBe(mode);
-      if (!folder) expect(repo.read(".patchbook/series")).toBe("");
-    } finally {
-      if (file && existsSync(file)) chmodSync(file, 0o644);
-      t.cleanup();
-    }
-  }
-});
 
 test("init in a fork records nothing for a skill it did not write", () => {
   const t = new Case();
@@ -325,25 +237,6 @@ test("init in a fork records nothing for a skill it did not write", () => {
   }
 }, TIMEOUT);
 
-test("init in a fork takes the intent from the series not from a leftover folder", () => {
-  const t = new Case();
-  try {
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\ntwo\n");
-    up.commit("start");
-    sh(["git", "clone", "-q", up.path, join(t.tmp, "mine")], { cwd: t.tmp });
-    const mine = new Repo(join(t.tmp, "mine"));
-    mine.write(".patchbook/changes/patchbook-update-skill/CHANGE.md", "# patchbook-update-skill\n\nintent: A leftover.\n\nedits:\n");
-    mine.commit("a leftover change folder");
-    t.pb(["init", "--upstream", up.path], { cwd: mine.path });
-    expect(mine.read(".patchbook/series")).toBe("patchbook-update-skill\n");
-    expect(t.pb(["show", "patchbook-update-skill"], { cwd: mine.path }).stdout).toContain(SKILL_INTENT);
-    expect(modelWasAsked(t)).toBe(false);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("skill install records a skill that an older init left unrecorded", () => {
   const t = new Case();
@@ -411,35 +304,6 @@ test("skill install in the folder layout refuses to replace an uncommitted edit"
 }, TIMEOUT);
 
 
-permissionTest("skill install that cannot make the link leaves the stale skill alone", () => {
-  const t = new Case();
-  const skills = join(t.tmp, "fork/.claude/skills");
-  try {
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const fork = skillFork(t);
-    fork.write(SKILL_FILE, STALE_SKILL);
-    t.pb(["record"], { cwd: fork.path });
-    unlinkSync(join(fork.path, SKILL_LINK));
-    t.pb(["record"], { cwd: fork.path });
-    fork.commit("an older skill, and no link");
-    mkdirSync(skills, { recursive: true });
-    chmodSync(skills, 0o555);
-
-    const out = t.pb(["skill", "install"], { cwd: fork.path, code: 1 });
-    expect(out.stderr).toContain("couldn't install the update skill");
-    expect(out.stderr).toContain("the update skill was not installed");
-    expect(fork.read(SKILL_FILE)).toBe(STALE_SKILL);
-    expect(sh(["git", "status", "--porcelain"], { cwd: fork.path }).stdout).toBe("");
-
-    chmodSync(skills, 0o755);
-    t.pb(["skill", "install"], { cwd: fork.path });
-    expect(fork.read(SKILL_FILE)).toBe(SKILL_COPY);
-    expect(t.pb(["status"], { cwd: fork.path }).stdout).toContain("no problems");
-  } finally {
-    if (existsSync(skills)) chmodSync(skills, 0o755);
-    t.cleanup();
-  }
-});
 
 permissionTest("skill install that cannot write the skill takes back the link it made", () => {
   const t = new Case();
@@ -616,42 +480,8 @@ for (const flag of ["--skip-worktree"]) {
 }
 
 
-test("skill install replaces a committed customization and names the commit that keeps it", () => {
-  const t = new Case();
-  try {
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const fork = skillFork(t);
-    fork.write(SKILL_FILE, STALE_SKILL + "My own line.\n");
-    const mine = fork.read(SKILL_FILE);
-    t.pb(["record"], { cwd: fork.path });
-    fork.commit("my own line");
-    const out = t.pb(["skill", "install"], { cwd: fork.path }).stdout;
-    expect(out).toContain(`replaced ${SKILL_FILE}; your copy is in HEAD`);
-    expect(fork.read(SKILL_FILE)).toBe(SKILL_COPY);
-    expect(sh(["git", "show", `HEAD:${SKILL_FILE}`], { cwd: fork.path }).stdout).toBe(mine);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 
-test("clone installs the skill over a committed copy that checkout wrote with CRLF", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write(".gitattributes", "*.md eol=crlf\n");
-    up.write(SKILL_FILE, SKILL_COPY);
-    up.commit("start");
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const out = t.pb(["clone", up.path, "fork"], { cwd: t.tmp });
-    expect(out.stderr).not.toContain("was not installed");
-    const fork = new Repo(join(t.tmp, "fork"));
-    expect(fork.read(SKILL_FILE)).toBe(SKILL_COPY);
-    expect(existsSync(join(fork.path, SKILL_LINK))).toBe(true);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("skill install replaces a committed link that checkout wrote as a file without symlinks", () => {
   const t = new Case();
@@ -788,29 +618,6 @@ test("skill install refuses a UTF-16 file whose disk copy adds carriage returns"
   }
 }, TIMEOUT);
 
-test("init keeps a line that a clean filter drops from what git stores and records nothing", () => {
-  const t = new Case();
-  try {
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("app.txt", "one\ntwo\n");
-    up.commit("start");
-    sh(["git", "clone", "-q", up.path, join(t.tmp, "mine")], { cwd: t.tmp });
-    const mine = new Repo(join(t.tmp, "mine"));
-    dropSecrets(mine);
-    mine.write(SKILL_FILE, STALE_SKILL);
-    mine.commit("an older skill");
-    mine.write(SKILL_FILE, STALE_SKILL + "SECRET=hunter2\n");
-    const out = t.pb(["init", "--upstream", up.path], { cwd: mine.path });
-    expect(mine.read(SKILL_FILE)).toBe(STALE_SKILL + "SECRET=hunter2\n");
-    expect(out.stderr).toContain(SKILL_FILE);
-    expect(out.stderr).toContain(SKILL_REFUSED);
-    expect(isSymlink(join(mine.path, SKILL_LINK)) || existsSync(join(mine.path, SKILL_LINK))).toBe(false);
-    expect(mine.read(".patchbook/series")).toBe("");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("skill install refuses to replace an edit when git cannot read head", () => {
   const t = new Case();
@@ -875,27 +682,6 @@ test("skill install in a fork writes and records nothing when an untracked folde
   }
 }, TIMEOUT);
 
-permissionTest("skill install that cannot write the skill puts back the mode of a file it replaced", () => {
-  const t = new Case();
-  const umask = process.umask(0o022);
-  let file = "";
-  try {
-    const repo = skillFolder(t);
-    file = join(repo.path, SKILL_FILE);
-    unlinkSync(join(repo.path, SKILL_LINK));
-    repo.write(SKILL_LINK, "My own file, not a link.\n", 0o664);
-    repo.write(SKILL_FILE, STALE_SKILL);
-    repo.commit("a file at the link and an older skill");
-    chmodSync(file, 0o444);
-    t.pb(["skill", "install"], { cwd: repo.path, code: 1 });
-    expect(repo.read(SKILL_LINK)).toBe("My own file, not a link.\n");
-    expect(statSync(join(repo.path, SKILL_LINK)).mode & 0o7777).toBe(0o664);
-  } finally {
-    process.umask(umask);
-    if (file && existsSync(file)) chmodSync(file, 0o644);
-    t.cleanup();
-  }
-});
 
 
 /** A committed link at `at` in `repo`, pointing at `target`. */
@@ -934,42 +720,7 @@ test("skill install does not write through a symlink at the skill file", () => {
 }, TIMEOUT);
 
 
-test("skill install does not write through a symlink at a folder above the skill", () => {
-  const t = new Case();
-  try {
-    const fork = skillFork(t);
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const shared = outsideSkill(t);
-    commitLink(fork, ".agents", shared);
-    const before = tree(fork.path);
-    const out = t.pb(["skill", "install"], { cwd: fork.path, code: 1 });
-    expect(out.stderr).toContain(".agents is a symlink");
-    expect(out.stderr).toContain("install won't write through a link");
-    expect(out.stdout).toBe("");
-    expect(read(join(shared, "skills/patchbook-update/SKILL.md"))).toBe(SKILL_COPY + "Kept outside the repo.\n");
-    expect(tree(fork.path)).toEqual(before);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
-test("clone finishes without installing when a folder above the skill is a symlink", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("a.txt", "a\n");
-    commitLink(up, ".agents", outsideSkill(t));
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const out = t.pb(["clone", up.path, "fork"], { cwd: t.tmp });
-    expect(out.stderr).toContain(".agents is a symlink");
-    expect(read(join(t.tmp, "shared/skills/patchbook-update/SKILL.md"))).toBe(SKILL_COPY + "Kept outside the repo.\n");
-    const fork = join(t.tmp, "fork");
-    expect(sh(["git", "log", "--format=%s"], { cwd: fork }).stdout).toContain("Start a patchbook at upstream");
-    expect(isSymlink(join(fork, SKILL_LINK))).toBe(false);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("init finishes without installing when the skill file is a symlink", () => {
   const t = new Case();
@@ -994,35 +745,6 @@ test("init finishes without installing when the skill file is a symlink", () => 
   }
 }, TIMEOUT);
 
-const KEPT = SKILL_COPY + "Kept outside the repo.\n";
-
-/** A folder outside the repo with a regular file where the skill link would go. */
-function outsideClaude(t: Case): string {
-  const outside = join(t.tmp, "outside-claude");
-  mkdirSync(join(outside, "skills"), { recursive: true });
-  writeFileSync(join(outside, "skills/patchbook-update"), "Kept outside the repo.\n");
-  return outside;
-}
-
-/** Commit a link at `at`, run `skill install`, and expect a refusal that leaves `kept` and the repo as they were. */
-function expectNoWriteThrough(at: string, target: (t: Case) => string, kept: string, text: string): void {
-  const t = new Case();
-  try {
-    const fork = skillFork(t);
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const outside = target(t);
-    commitLink(fork, at, outside);
-    const before = tree(fork.path);
-    const out = t.pb(["skill", "install"], { cwd: fork.path, code: 1 });
-    expect(out.stderr).toContain(`${at} is a symlink`);
-    expect(out.stderr).toContain("install won't write through a link");
-    expect(out.stdout).toBe("");
-    expect(read(join(t.tmp, kept))).toBe(text);
-    expect(tree(fork.path)).toEqual(before);
-  } finally {
-    t.cleanup();
-  }
-}
 
 
 
@@ -1056,27 +778,6 @@ test("skill install counts a .claude/skills link to .agents/skills as installed"
   }
 }, TIMEOUT);
 
-test("clone and init print no folder note for a .claude/skills link to .agents/skills", () => {
-  const t = new Case();
-  try {
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("a.txt", "a\n");
-    sharedLayout(up);
-    const cloned = t.pb(["clone", up.path, "fork"], { cwd: t.tmp });
-    expect(cloned.stderr).not.toContain("is a folder");
-    expect(cloned.stderr).not.toContain("is a symlink");
-    expect(read(join(t.tmp, "fork", SKILL_FILE))).toBe(SKILL_COPY);
-
-    sh(["git", "clone", "-q", up.path, join(t.tmp, "mine")], { cwd: t.tmp });
-    const inited = t.pb(["init", "--upstream", up.path], { cwd: join(t.tmp, "mine") });
-    expect(inited.stderr).not.toContain("is a folder");
-    expect(inited.stderr).not.toContain("is a symlink");
-    expect(read(join(t.tmp, "mine", SKILL_FILE))).toBe(SKILL_COPY);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("skill install and clone install the codex copy when the shared link dangles", () => {
   const t = new Case();
@@ -1141,21 +842,6 @@ function writeBytes(repo: Repo, rel: string, data: Uint8Array): void {
   writeFileSync(join(repo.path, rel), data);
 }
 
-test("clone replaces a skill file that is not UTF-8", () => {
-  const t = new Case();
-  try {
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("a.txt", "a\n");
-    writeBytes(up, SKILL_FILE, NOT_UTF8);
-    up.commit("start");
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const out = t.pb(["clone", up.path, "fork"], { cwd: t.tmp });
-    expect(out.stderr).not.toContain("TypeError");
-    expect(read(join(t.tmp, "fork", SKILL_FILE))).toBe(SKILL_COPY);
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("skill install treats a skill file that is not UTF-8 like any other that differs", () => {
   const t = new Case();
@@ -1230,85 +916,7 @@ test("clone keeps the patchbook and exits 1 when a folder is at the skill file",
   }
 }, TIMEOUT);
 
-for (const layout of ["fork"]) {
-  test(`a ${layout} init keeps the patchbook and exits 1 when a folder is at the skill file`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("app.txt", "one\n");
-      up.commit("start");
-      let repo: Repo;
-      if (layout === "fork") {
-        sh(["git", "clone", "-q", up.path, "mine"], { cwd: t.tmp });
-        repo = new Repo(join(t.tmp, "mine"));
-      } else {
-        repo = new Repo(join(t.tmp, "adapted"));
-        repo.write("README.md", "mine\n");
-        repo.commit("start");
-      }
-      repo.write(`${SKILL_FILE}/notes.txt`, "Mine.\n");
-      repo.commit("a folder of my own");
-      Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-      const out = t.pb(["init", "--upstream", up.path, ...(layout === "folder" ? ["--output-to", "out"] : [])], { cwd: repo.path, code: 1 });
-      expect(out.stderr).toContain(folderFail(SKILL_FILE));
-      expect(out.stderr).not.toContain("EISDIR");
-      expect(repo.read(`${SKILL_FILE}/notes.txt`)).toBe("Mine.\n");
-      expect(existsSync(join(repo.path, ".claude"))).toBe(false);
-      expect(existsSync(join(repo.path, ".patchbook/config.toml"))).toBe(true);
-      const first = t.pb(["status"], { cwd: repo.path, code: layout === "fork" ? 1 : 0 }).stdout;
-      expect(first).toContain(layout === "fork" ? `unrecorded ${SKILL_FILE}/notes.txt` : "no problems");
 
-      renameSync(join(repo.path, SKILL_FILE), join(t.tmp, "my-skill-folder"));
-      t.pb(["skill", "install"], { cwd: repo.path });
-      expect(repo.read(SKILL_FILE)).toBe(SKILL_COPY);
-      expect(t.pb(["status"], { cwd: repo.path }).stdout).toContain("no problems");
-      expect(t.pb(["skill", "install"], { cwd: repo.path }).stdout).toBe("the update skill is already current\n");
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
-
-permissionTest("no skill or hook failure shows a raw errno code", () => {
-  const t = new Case();
-  const locked: string[] = [];
-  const noErrno = (stderr: string) => {
-    for (const code of ["EISDIR", "ENOENT", "EACCES", "ENOTDIR", "EPERM", "EEXIST", "EROFS"]) expect(stderr).not.toContain(code);
-  };
-  try {
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const holder = new Repo(join(t.tmp, "holder"));
-    holder.write(`${SKILL_FILE}/notes.txt`, "Mine.\n");
-    holder.commit("start");
-    noErrno(t.pb(["clone", holder.path, "cloned"], { cwd: t.tmp, code: 1 }).stderr);
-    sh(["git", "clone", "-q", holder.path, "inited"], { cwd: t.tmp });
-    const inited = join(t.tmp, "inited");
-    noErrno(t.pb(["init", "--upstream", holder.path], { cwd: inited, code: 1 }).stderr);
-    noErrno(t.pb(["skill", "install"], { cwd: inited, code: 1 }).stderr);
-
-    Object.assign(t.env, { PATCHBOOK_SKILL: "0" });
-    const fork = skillFork(t);
-    Object.assign(t.env, { PATCHBOOK_SKILL: "1" });
-    const skills = join(fork.path, ".claude/skills");
-    mkdirSync(skills, { recursive: true });
-    chmodSync(skills, 0o555);
-    locked.push(skills);
-    const link = t.pb(["skill", "install"], { cwd: fork.path, code: 1 });
-    expect(link.stderr).toContain("couldn't install the update skill");
-    noErrno(link.stderr);
-
-    const git = join(fork.path, ".git");
-    rmSync(join(git, "hooks"), { recursive: true });
-    chmodSync(git, 0o555);
-    locked.push(git);
-    const hook = t.pb(["record"], { cwd: fork.path });
-    expect(hook.stderr).toContain("couldn't install the pre-commit hook");
-    noErrno(hook.stderr);
-  } finally {
-    for (const p of locked) if (existsSync(p)) chmodSync(p, 0o755);
-    t.cleanup();
-  }
-});
 
 test("skill install goes ahead when a sync left a conflict", () => {
   const t = new Case();

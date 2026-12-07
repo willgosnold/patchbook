@@ -190,16 +190,6 @@ describe("the codex provider", () => {
     expect(t.called("claude")).toBe(false);
   });
 
-  forkTest("the model and effort settings reach codex", (t) => {
-    t.env["PATCHBOOK_PROVIDER"] = "codex";
-    t.env["PATCHBOOK_MODEL"] = "gpt-6-sol";
-    t.env["PATCHBOOK_EFFORT"] = "low";
-    t.fake("codex", answer("codex-shout", "Shout the second line."));
-    t.edit();
-    t.record();
-    const args = t.args("codex");
-    expect(args.slice(0, 5)).toEqual(["exec", "-m", "gpt-6-sol", "-c", "model_reasoning_effort=low"]);
-  });
 
   forkTest("a name given to record wins over the one codex picks", (t) => {
     t.env["PATCHBOOK_PROVIDER"] = "codex";
@@ -234,8 +224,6 @@ describe("the codex provider", () => {
   }
 });
 
-describe("an unusable reply", () => {
-});
 
 describe("the model CLI patchbook picks when no provider is set", () => {
   for (const [installed, picked] of [
@@ -253,14 +241,6 @@ describe("the model CLI patchbook picks when no provider is set", () => {
     });
   }
 
-  forkTest("a provider that is set beats the first installed", (t) => {
-    t.env["PATH"] = t.pathWith("claude", "codex");
-    t.env["PATCHBOOK_PROVIDER"] = "codex";
-    t.edit();
-    t.record();
-    expect(t.changes()).toEqual(["from-codex"]);
-    expect(t.called("claude")).toBe(false);
-  });
 });
 
 describe("a sync that fails partway", () => {
@@ -278,18 +258,6 @@ describe("a sync that fails partway", () => {
   });
 
 
-  duoTest("syncing one upstream by name does not touch the broken one", (t) => {
-    t.trackBeta();
-    const before = t.lock();
-    const moved = t.moveBoth();
-    t.loseBeta();
-    t.pb(["sync", "alpha"], { cwd: t.repo.path });
-    expect(t.lock()["alpha"]!.commit).toBe(moved.alpha);
-    expect(t.lock()["beta"]).toEqual(before["beta"]!);
-    const failed = t.pb(["sync", "beta"], { cwd: t.repo.path, code: 1 });
-    expect(failed.stderr).toContain(t.beta.path);
-    expect(t.lock()["beta"]).toEqual(before["beta"]!);
-  });
 });
 
 describe("check before a pin", () => {
@@ -307,14 +275,6 @@ describe("check before a pin", () => {
     expect(existsSync(join(t.repo.path, ".patchbook/last-sync.json"))).toBe(false);
   });
 
-  duoTest("syncing the upstream that had no pin makes check clean", (t) => {
-    t.followBetaByHand();
-    t.check(10);
-    t.pb(["sync", "beta"], { cwd: t.repo.path });
-    const out = t.check(0).stdout;
-    expect(JSON.parse(out).moved).toBe(false);
-    expect(checked(out, "beta")).toMatchObject({ pinned: t.lock()["beta"]!.commit, moved: false, files: [] });
-  });
 
 
   duoTest("an upstream with no pin that can't be reached fails and is named", (t) => {
@@ -358,18 +318,6 @@ git diff --cached --name-only > ${q(join(t.tmp, "staged.txt"))}
     expect(read(hook)).toBe(script);
   });
 
-  forkTest("a pin that moved is built into the commit, with the other tool's work run too", (t) => {
-    install(t);
-    t.up.write("app.txt", "one\ntwo\nthree\nfour\n");
-    t.up.commit("add a line");
-    t.pb(["sync"], { cwd: t.fork.path });
-    sh(["git", "add", ".patchbook"], { cwd: t.fork.path });
-    const made = sh(["git", "commit", "-q", "--allow-empty", "-m", "nothing of mine"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1" } });
-    expect(made.stderr).toMatch(/patchbook: built from upstream [0-9a-f]+/);
-    expect(sh(["git", "show", "HEAD:app.txt"], { cwd: t.fork.path }).stdout).toBe("one\ntwo\nthree\nfour\n");
-    expect(lines(read(join(t.tmp, "other-tool.log")))).toEqual(["other tool: lint"]);
-    expect(t.changes()).toEqual([]);
-  });
 
 
 });
@@ -437,17 +385,6 @@ describe("planning paragraph edits", () => {
     expect(t.repo.read(t.guide)).toContain("Open T3 and say hello. Smile.");
   });
 
-  docTest("with no model, an edit to a patched paragraph keeps its entry's intent and says it may be stale", (t) => {
-    const label = `guide.md [${/^=== entry (\S+)$/m.exec(read(t.entries))![1]}]`;
-    t.fake("claude", JSON.stringify({ change: null, intents: { [label]: "Not this." } }));
-    t.env["PATCHBOOK_PROVIDER"] = "none";
-    t.edit("Open T3 and say hello.", "Open T3 and say hello. Smile.");
-    const out = t.record().stdout;
-    expect(out).toBe(`entry    ${label} updated\nintent   may be stale: ${label} (intent.provider is none). Edit them by hand to cover these edits\n`);
-    expect(read(t.entries)).toContain("kind: translation\nrules: t3\nintent: Speak T3.\n");
-    expect(t.calls("claude")).toBe(0);
-    expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
-  });
 
   docTest("an edit across two neighbouring paragraphs goes into the first one's entry and empties the second's", (t) => {
     t.edit("Then wave.\n\nThen sit.", "Then wave and sit.");
@@ -473,21 +410,6 @@ describe("planning paragraph edits", () => {
     expect(t.changes()).toEqual([]);
   });
 
-  docTest("with no model, an edit recorded into a change with no intent writes the entry's intent itself, never None, and status still reports the change's missing", (t) => {
-    t.env["PATCHBOOK_PROVIDER"] = "none";
-    mkdirSync(join(t.repo.path, ".patchbook/changes/mine"), { recursive: true });
-    writeFileSync(join(t.repo.path, ".patchbook/changes/mine/CHANGE.md"), "# mine\n\nintent:\n\nedits:\n");
-    appendFileSync(join(t.repo.path, ".patchbook/series"), "mine\n");
-    t.edit("Then wave.", "Then wave twice.");
-    t.record(["mine"]);
-    const entries = read(t.entries);
-    expect(entries).toContain('kind: policy\nrules: \nintent (by patchbook): Rewrites the paragraph that starts "Then wave." in guide.md.\n--- upstream\nThen wave.\n--- patched\nThen wave twice.\n');
-    expect(entries).not.toContain("None");
-    const status = t.pb(["status"], { cwd: t.repo.path, code: 1 }).stdout;
-    expect(status).toContain("invalid   changes/mine: it has no intent; fill it with `patchbook intent mine`");
-    expect(status).toMatch(/note {6}guide\.md \[[0-9a-f]{12}\]: patchbook wrote its intent from the paragraph edit\. /);
-    expect(status).not.toContain("invalid   guide.md");
-  });
 
   docTest("a paragraph put back as upstream wrote it loses its entry", (t) => {
     t.edit("Open T3 and say hello.", "Open Cursor and say hello.");

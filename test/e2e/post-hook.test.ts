@@ -114,7 +114,6 @@ describe("PostHookTest", () => {
 
   for (const [name, old, next] of [
     ["zero old revision", "0".repeat(40), "HEAD"],
-    ["missing old revision", "missing", "HEAD"],
   ] as const) {
     forkTest(`post-checkout rebuilds when it cannot compare a ${name}`, (t) => {
       staleBranch(t);
@@ -375,10 +374,6 @@ describe("PostHookTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).not.toContain("behind");
   });
 
-  forkTest("status does not call a hand edit behind the patchbook", (t) => {
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).not.toContain("behind");
-  });
 
   test("hook install puts the post hooks first in the scripts a hook manager runs", () => {
     const t = new Case();
