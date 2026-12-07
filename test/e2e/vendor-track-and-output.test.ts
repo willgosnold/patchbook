@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Case, Repo, TIMEOUT, crashCmd, dedent, sh, sourceOnlyDescribe } from "../helpers";
 import { read, isSymlink, tree, checkedUpstream, withPin, VendorCase, vendorTest } from "../e2e-fixtures.ts";
@@ -624,6 +624,25 @@ describe("status and the hook catch what build refuses", () => {
       expect(out.stdout).not.toContain("no problems");
       expect(out.stderr).not.toContain("    at ");
     }
+  });
+
+  vendorTest("commit refuses an output root staged as a file after the folder is put back (#181)", (t) => {
+    t.missingScaffoldPatchBuild();
+    sh(["git", "add", ".patchbook"], { cwd: t.repo.path });
+    sh(["git", "commit", "-qm", "built"], { cwd: t.repo.path, env: { ...t.env, PATCHBOOK_HOOK: "1" } });
+    const patchbook = tree(join(t.repo.path, ".patchbook"));
+    rmSync(join(t.repo.path, "skills"), { recursive: true });
+    t.repo.write("skills", "x");
+    sh(["git", "add", "-A"], { cwd: t.repo.path });
+    rmSync(join(t.repo.path, "skills"));
+    mkdirSync(join(t.repo.path, "skills"));
+    const head = sh(["git", "rev-parse", "HEAD"], { cwd: t.repo.path }).stdout;
+    const commit = sh(["git", "commit", "-qm", "replace output root"], { cwd: t.repo.path, check: false, env: { ...t.env, PATCHBOOK_HOOK: "1" } });
+    expect(commit.code).not.toBe(0);
+    expect(commit.stderr).toContain("skills is a file now");
+    expect(commit.stderr).toContain("can't record a folder turned into a file");
+    expect(sh(["git", "rev-parse", "HEAD"], { cwd: t.repo.path }).stdout).toBe(head);
+    expect(tree(join(t.repo.path, ".patchbook"))).toEqual(patchbook);
   });
 
   for (const [shown, value] of [["NaN", "NaN"]] as const) {

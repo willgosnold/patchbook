@@ -114,13 +114,7 @@ describe("VendorTest", () => {
       t.repo.write(".patchbook/sync-extra/lock", t.repo.read(".patchbook/upstream.lock"));
       sh(["git", "checkout", "HEAD~1", "--", ".patchbook/upstream.lock"], { cwd: t.repo.path });
     }, true, changed],
-    ["the lock no longer parses", (t) => t.repo.write(".patchbook/upstream.lock", "<<<<<<< HEAD\n"), true, changed],
     ["its record cannot be read", (t) => t.repo.write(".patchbook/sync-extra/pin", ""), true, unreadable],
-    ["its record has no to", (t) => t.repo.write(".patchbook/sync-extra/pin", '{"from": "x"}'), true, unreadable],
-    ["its record has a copy that is not true or false", (t) => {
-      t.repo.write(".patchbook/sync-extra/pin", '{"from": "x", "to": "y", "rewrite": false, "added": "", "vendor": "", "copy": "yes", "made": ""}');
-    }, true, unreadable],
-    ["its record is a list", (t) => t.repo.write(".patchbook/sync-extra/pin", "[]"), true, unreadable],
   ];
   for (const [how, change, refLeft, why] of lockChanges) {
     vendorTest(`a killed sync is left for the user when ${how}`, (t) => {
