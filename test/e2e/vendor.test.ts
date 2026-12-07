@@ -72,6 +72,22 @@ describe("VendorTest", () => {
     gitIn(t, ["commit", "-qm", "setup"]);
   };
 
+  folderTest("a hooked commit warns once when the pin ref cannot be written", (t) => {
+    t.pb(["build"], { cwd: t.repo.path });
+    gitIn(t, ["add", "-A"]);
+    gitIn(t, ["commit", "-qm", "setup"]);
+    const store = storeOf(t);
+    const pin = lockPin(read(join(t.repo.path, ".patchbook/upstream.lock")), "upstream").commit;
+    dropRefs(store);
+    mkdirSync(join(store, "refs/patchbook/pins"), { recursive: true });
+    writeFileSync(join(store, "refs/patchbook/pins", `${pin}.lock`), "");
+    t.repo.write("out/app.txt", "ONE\n");
+    gitIn(t, ["add", "-A"]);
+    const commit = hookedCommit(t, ["-qm", "shout"]);
+    expect(commit.code).toBe(0);
+    expect(commit.stderr.split(`couldn't keep ${pin.slice(0, 7)}`).length - 1).toBe(1);
+  });
+
   folderTest("a partial commit records only what the user named", (t) => {
     trackExtra(t, "vendor/extra");
     commitWithoutCopy(t, "vendor/extra");
@@ -280,7 +296,7 @@ describe("VendorTest", () => {
     expect(commit.code).toBe(1);
     expect(commit.stderr).toContain("patchbook: vendor/extra");
     expect(commit.stderr).toContain(`differs from the pin (tree ${missing.slice(0, 7)})`);
-    expect(commit.stderr).toContain("run sync");
+    expect(commit.stderr).toContain("run `patchbook sync extra`");
     expect(commit.stderr).not.toContain("fatal:");
     expect(gitIn(t, ["rev-parse", "HEAD"])).toBe(head);
     expect(gitIn(t, ["ls-files", "-s"])).toBe(index);
@@ -2361,7 +2377,62 @@ exec '${Bun.which("git")}' "$@"
     extra.commit("a");
     t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
     t.repo.write("vendor/extra/a.md", "edited\n");
-    expect(t.pb(["status"], { cwd: t.repo.path, code: 1 }).stderr).toContain("Never edit the vendored copy");
+    const stderr = t.pb(["status"], { cwd: t.repo.path, code: 1 }).stderr;
+    expect(stderr).toContain("Never edit the vendored copy. Make the change in the build's output instead, and run `patchbook sync extra` to rewrite the copy from upstream.");
+    expect(stderr).not.toContain("isn't upstream's");
+  });
+
+  vendorTest("record refuses an edit to a vendored copy without pointing back at record", (t) => {
+    const extra = new Repo(join(t.tmp, "extra"));
+    extra.write("a.md", "a\n");
+    extra.commit("a");
+    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
+    t.repo.write("vendor/extra/a.md", "edited\n");
+    const stderr = t.pb(["record"], { cwd: t.repo.path, code: 1 }).stderr;
+    expect(stderr).toContain("run `patchbook sync extra` to rewrite the copy from upstream");
+    expect(stderr).not.toContain("Record the change");
+    t.pb(["sync", "extra"], { cwd: t.repo.path });
+    expect(t.repo.read("vendor/extra/a.md")).toBe("a\n");
+  });
+
+  vendorTest("status names a file of the user's in a vendored copy, which sync refuses to delete", (t) => {
+    const extra = new Repo(join(t.tmp, "extra"));
+    extra.write("a.md", "a\n");
+    extra.commit("a");
+    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
+    t.repo.write("vendor/extra/new.md", "mine\n");
+    expect(t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 }).stderr).toContain("1 file that isn't upstream's: vendor/extra/new.md");
+    const stderr = t.pb(["status"], { cwd: t.repo.path, code: 1 }).stderr;
+    expect(stderr).toContain("It holds 1 file that isn't upstream's: vendor/extra/new.md. Move it out of the folder or delete it.");
+    expect(stderr).not.toContain("sync");
+    rmSync(join(t.repo.path, "vendor/extra/new.md"));
+    const after = t.pb(["status"], { cwd: t.repo.path, code: null });
+    expect(after.stdout + after.stderr).not.toContain("vendor/extra");
+  });
+
+  folderTest("status names a file of the user's in a committed vendored copy with an empty store", (t) => {
+    trackExtra(t, "vendor/extra");
+    gitIn(t, ["add", "-A"]);
+    gitIn(t, ["commit", "-qm", "track"]);
+    rmSync(join(t.tmp, "store"), { recursive: true, force: true });
+    t.repo.write("vendor/extra/new.md", "mine\n");
+    const stderr = t.pb(["status"], { cwd: t.repo.path, code: 1 }).stderr;
+    expect(stderr).toContain("It holds 1 file that isn't upstream's: vendor/extra/new.md. Move it out of the folder or delete it.");
+    expect(stderr).not.toContain("Never edit");
+  });
+
+  vendorTest("status names both a file of the user's and an edit in a vendored copy", (t) => {
+    const extra = new Repo(join(t.tmp, "extra"));
+    extra.write("a.md", "a\n");
+    extra.write("b.md", "b\n");
+    extra.commit("a");
+    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
+    t.repo.write("vendor/extra/new.md", "mine\n");
+    t.repo.write("vendor/extra/x/other.md", "mine\n");
+    rmSync(join(t.repo.path, "vendor/extra/b.md"));
+    const stderr = t.pb(["status"], { cwd: t.repo.path, code: 1 }).stderr;
+    expect(stderr).toContain("It holds 2 files that aren't upstream's: vendor/extra/new.md, vendor/extra/x/other.md. Move them out of the folder or delete them. "
+      + "Never edit the vendored copy.");
   });
 
   vendorTest("other upstream paths do not move the pin", (t) => {
@@ -2701,7 +2772,7 @@ exec '${Bun.which("git")}' "$@"
     expect(tree(copy)).toEqual(pinned);
 
     const built = t.pb(["build"], { cwd: t.repo.path });
-    expect(built.stderr).toContain("left 1 upstream files out of the build because they would land in a vendored copy: skills/vendored-other (1).");
+    expect(built.stderr).toContain("left 1 upstream file out of the build because they would land in a vendored copy: skills/vendored-other (1).");
     expect(tree(copy)).toEqual(pinned);
     t.pb(["scaffold"], { cwd: t.repo.path });
     sh(["git", "add", "-A"], { cwd: t.repo.path });
@@ -2710,7 +2781,7 @@ exec '${Bun.which("git")}' "$@"
     t.repo.write("skills/hello/SKILL.md", `${t.repo.read("skills/hello/SKILL.md")}\nExtra.\n`);
     sh(["git", "add", "-A"], { cwd: t.repo.path });
     const committed = sh(["git", "commit", "-qm", "edit hello"], { cwd: t.repo.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Add a line." } });
-    expect(committed.stderr).toContain("left 1 upstream files out of the build because they would land in a vendored copy: skills/vendored-other (1).");
+    expect(committed.stderr).toContain("left 1 upstream file out of the build because they would land in a vendored copy: skills/vendored-other (1).");
     expect(tree(copy)).toEqual(pinned);
     const committedCopy = sh(["git", "ls-tree", "-r", "--name-only", "HEAD", "skills/vendored-other"], { cwd: t.repo.path }).stdout.trim().split("\n");
     expect(committedCopy).toEqual(["skills/vendored-other/b.md", "skills/vendored-other/deep/n.txt"]);

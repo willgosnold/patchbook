@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { Book, PB, refuseClimbingPaths, refuseExportedGit, refuseNestedGit } from "./book.ts";
 import { Fail } from "./lib/fail.ts";
-import { exists, type File, GITLINK, isDir, isSymlink, lexists, mkdirs, type Mode, normMode, pjoin, readDisk, relative, resolve, writeDisk } from "./lib/fs.ts";
+import { exists, type File, GITLINK, isDir, isSymlink, lexists, mkdirs, type Mode, normMode, pjoin, readDisk, relative, resolve, sameFile, writeDisk } from "./lib/fs.ts";
 import { sha1 } from "./lib/hash.ts";
 import { git, redact, run, spawn } from "./lib/proc.ts";
 import { say, verbatim, warn } from "./lib/term.ts";
 import { byCodePoint, decode, decodeReplace, encode, isText, quote, quoteBytes } from "./lib/text.ts";
 import { storeDir, type Table } from "./settings.ts";
-import { readLastSync } from "./sync.ts";
+import { namedFiles, readLastSync } from "./sync.ts";
 
 export type Pin = { commit?: string; tree?: string };
 
@@ -92,6 +92,7 @@ export class Upstream {
   readonly name: string;
   readonly mount: string;
   readonly vendor: string | null;
+  private readonly warnedUnkept = new Set<string>();
 
   constructor(readonly book: Book, spec: Table) {
     this.remote = field(spec, "remote", "");
@@ -268,7 +269,8 @@ export class Upstream {
       }
     } catch (e) {
       if (!(e instanceof Fail)) throw e;
-      if (!this.refHolds(`${LEGACY_PINS}${commit}`, commit)) {
+      if (!this.refHolds(`${LEGACY_PINS}${commit}`, commit) && !this.warnedUnkept.has(commit)) {
+        this.warnedUnkept.add(commit);
         warn(`patchbook: couldn't keep ${commit.slice(0, 7)} in ${this.inRepo ? "this repo" : "the store"}, so git gc may prune it. ${e.message}\n`);
       }
     }
@@ -299,8 +301,8 @@ export class Upstream {
     const held = spawn(["git", "log", "--topo-order", "--format=%H%x09%s", "HEAD", ...merging, `^${pin.commit}`], { cwd: root });
     if (held.code !== 0) return [];
     const merged = decode(held.stdout).split("\n").filter(Boolean).map((line) => {
-      const [commit = "", subject = ""] = line.split("\t");
-      return { commit, subject };
+      const tab = line.indexOf("\t");
+      return { commit: line.slice(0, tab), subject: line.slice(tab + 1) };
     }).filter((m) => newer.has(m.commit));
     const changesNothing = merged.length > 0 && this.treeOf(merged[0]!.commit) === pin.tree;
     return changesNothing ? [] : merged;
@@ -387,12 +389,35 @@ export class Upstream {
         hidden();
         throw new Fail(`the vendored copy of ${this.name} (${rel}) is empty or missing. Run: patchbook sync ${this.name}, or delete the vendor line of upstream ${this.name} in .patchbook/config.toml.`);
       }
-      throw new Fail(
-        `${rel} (tree ${found.tree.slice(0, 7)}) differs from the pin (tree ${pinTree.slice(0, 7)}). `
-          + "Never edit the vendored copy. Record the change in the patchbook, or run sync.",
-      );
+      const { added, edited } = this.unlikePin(found.files, pinTree);
+      const them = added.length === 1 ? "it" : "them";
+      const advice = [
+        added.length ? `It holds ${namedFiles(rel, added)}. Move ${them} out of the folder or delete ${them}.` : "",
+        edited || !added.length ? `Never edit the vendored copy. Make the change in the build's output instead, and run \`patchbook sync ${this.name}\` to rewrite the copy from upstream.` : "",
+      ];
+      throw new Fail(`${rel} (tree ${found.tree.slice(0, 7)}) differs from the pin (tree ${pinTree.slice(0, 7)}). ${advice.filter(Boolean).join(" ")}`);
     }
     return found.files;
+  }
+
+  /**
+   * How a vendored copy that doesn't hash to the pin differs from it: files the pin lacks, and whether any of the pin's files changed or went.
+   * The pin tree is read from the repo, which holds it once the copy is committed, so a fresh clone with an empty store still gets the answer.
+   */
+  private unlikePin(files: Files, pinTree: string): { added: string[]; edited: boolean } {
+    const read = (gd: string) => {
+      try {
+        return treeBlobs(gd, pinTree, "", `upstream ${this.name}`);
+      } catch (e) {
+        if (e instanceof Fail) return null;
+        throw e;
+      }
+    };
+    const pinned = read(this.book.root) ?? (this.inRepo ? null : read(this.gitDir()));
+    if (!pinned) return { added: [], edited: true };
+    const added = [...files.keys()].filter((p) => !pinned.has(p)).sort(byCodePoint);
+    const exec = this.book.tracksExecBit();
+    return { added, edited: [...pinned].some(([p, f]) => !sameFile(files.get(p), f, exec)) };
   }
 
   /** Upstream's files at the pin, mounted. A vendored copy must match the pin exactly. */

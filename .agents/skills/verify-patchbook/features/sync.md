@@ -26,11 +26,11 @@ Preconditions:
 - Upstream moves: `printf 'A\nb\nc\nd\ne\n' > ../up/app.txt && git -C ../up commit -qam move`.
 
 - **Check.** Run `rec pb check`. Exit 10, and JSON with `"moved": true` and `"files": ["changed app.txt"]`.
-- **Sync, clean merge.** Run `rec pb sync`. Exit 0 and `1 upstream files changed, 1 of ours merged cleanly, 0 conflicts, 0 gone.`.
+- **Sync, clean merge.** Run `rec pb sync`. Exit 0 and `1 upstream file changed, 1 of ours merged cleanly, 0 conflicts, 0 gone.`.
 - **Status and build.** Run `rec pb status` (`no problems`) and `rec pb build` (`built 1 files`). Run `rec cat app.txt`. It reads `A b c d E`: upstream's edit and ours together.
 - **What upstream changed.** Run `rec pb upstream up --diff`. It shows `-a` and `+A`. Run `rec cat .patchbook/last-sync.json`. `merged` lists `model-name` and `app.txt`.
 - **Commit.** Run `rec git commit -qam "Sync upstream"`, then `rec git show --stat --format=%s HEAD`. It has `.patchbook/upstream.lock`, the change's `base` and `ours` copies, and `app.txt`. Then `rec pb check` exits 0 with `"moved": false`.
-- **Conflict.** In a second fork whose change edits a line next to upstream's edit (an upstream of `one\ntwo\n`, our edit `ONE\nTWO\n`, then upstream to `zero\none\ntwo\n`), run `rec pb sync`. It prints `0 of ours merged cleanly, 1 conflicts`. `rec pb status` and `rec pb build` exit 1 with `conflict  app.txt: ours has conflict markers`, and `app.txt` is unchanged.
+- **Conflict.** In a second fork whose change edits a line next to upstream's edit (an upstream of `one\ntwo\n`, our edit `ONE\nTWO\n`, then upstream to `zero\none\ntwo\n`), run `rec pb sync`. It prints `0 of ours merged cleanly, 1 conflict`. `rec pb status` and `rec pb build` exit 1 with `conflict  app.txt: ours has conflict markers`, and `app.txt` is unchanged.
 - **Proof.** The transcript has both syncs, the merged `app.txt`, `last-sync.json` and the commit.
 
 ## Gotchas
