@@ -11,6 +11,14 @@ const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const pinOf = (t: { repo: Repo }): string => lockPin(read(join(t.repo.path, ".patchbook/upstream.lock")), "plugin").commit;
 
 const inStore = (store: string, commit: string): boolean => sh(["git", "cat-file", "-e", `${commit}^{commit}`], { cwd: store, check: false }).code === 0;
+/** Whether any ref patchbook keeps, new or old, holds `commit` in the git dir `dir`. */
+const hasRef = (dir: string, commit: string): boolean =>
+  sh(["git", "for-each-ref", "--points-at", commit, "refs/patchbook/pins", "refs/patchbook/holds", "refs/pins"], { cwd: dir }).stdout.trim() !== "";
+/** Make every new pin ref of a store unwritable: a file where the folder of holds goes. */
+const blockHolds = (store: string): void => {
+  mkdirSync(join(store, "refs/patchbook"), { recursive: true });
+  writeFileSync(join(store, "refs/patchbook/holds"), "");
+};
 const dropRefs = (store: string): void => {
   for (const ref of sh(["git", "for-each-ref", "--format=%(refname)"], { cwd: store }).stdout.split("\n").filter(Boolean)) {
     sh(["git", "update-ref", "-d", ref], { cwd: store });
@@ -1480,7 +1488,7 @@ exec '${Bun.which("git")}' "$@"
     expect(existsSync(raced)).toBe(true);
     expect(pinOf(t)).toBe(head);
     const store = join(t.tmp, "store/upstreams", readdirSync(join(t.tmp, "store/upstreams"))[0]!);
-    expect(sh(["git", "for-each-ref", "refs/patchbook"], { cwd: store }).stdout).toBe("");
+    expect(sh(["git", "for-each-ref", "refs/patchbook/tmp", "refs/patchbook/holds"], { cwd: store }).stdout).toBe("");
     expect(sh(["git", "for-each-ref", "refs/tags"], { cwd: store }).stdout).toBe("");
   });
 
@@ -1600,8 +1608,8 @@ exec '${Bun.which("git")}' "$@"
     const store = storeOf(t);
     const pin = pinOf(t);
     dropRefs(store);
-    mkdirSync(join(store, "refs/pins"), { recursive: true });
-    writeFileSync(join(store, "refs/pins", `${pin}.lock`), "");
+    mkdirSync(join(store, "refs/patchbook/pins"), { recursive: true });
+    writeFileSync(join(store, "refs/patchbook/pins", `${pin}.lock`), "");
     t.up.write("plugin/README.md", "For everyone.\n");
     t.up.commit("readme");
     const out = t.pb(["check"], { cwd: t.repo.path, code: 10 });
@@ -1645,7 +1653,7 @@ exec '${Bun.which("git")}' "$@"
     expect(t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 }).stderr).toContain("the vendored copy of extra hashes to");
     const stores = readdirSync(join(t.tmp, "store/upstreams")).map((d) => join(t.tmp, "store/upstreams", d));
     for (const store of stores) {
-      expect(sh(["git", "rev-parse", "--verify", "--quiet", `refs/pins/${head}`], { cwd: store, check: false }).code).not.toBe(0);
+      expect(hasRef(store, head)).toBe(false);
     }
   });
 
@@ -1666,14 +1674,10 @@ exec '${Bun.which("git")}' "$@"
     t.pb(["build"], { cwd: t.repo.path });
     extra.write("a.md", "one\ntwo\nthree\nfour\nFIVE\n");
     extra.write("c.md", "c\n");
-    const head = extra.commit("more");
-    for (const d of readdirSync(join(t.tmp, "store/upstreams"))) {
-      const pins = join(t.tmp, "store/upstreams", d, "refs/pins");
-      mkdirSync(pins, { recursive: true });
-      writeFileSync(join(pins, `${head}.lock`), "");
-    }
+    extra.commit("more");
+    for (const d of readdirSync(join(t.tmp, "store/upstreams"))) blockHolds(join(t.tmp, "store/upstreams", d));
     const before = [snapshot(join(t.repo.path, ".patchbook")), snapshot(join(t.repo.path, "vendor/extra"))];
-    expect(t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 }).stderr).toContain(`refs/pins/${head}`);
+    expect(t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 }).stderr).toContain("refs/patchbook/holds/");
     expect([snapshot(join(t.repo.path, ".patchbook")), snapshot(join(t.repo.path, "vendor/extra"))]).toEqual(before);
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
     t.pb(["build"], { cwd: t.repo.path });
@@ -1712,7 +1716,7 @@ exec '${Bun.which("git")}' "$@"
         extra.write("a.md", "one\ntwo\nthree\nfour\nFIVE\n");
         const head = extra.commit("more");
         const store = readdirSync(join(t.tmp, "store/upstreams")).map((d) => join(t.tmp, "store/upstreams", d)).find((s) => !inStore(s, pinOf(t)))!;
-        const refOf = (): string => sh(["git", "rev-parse", "--verify", "--quiet", `refs/pins/${head}`], { cwd: store, check: false }).stdout.trim();
+        const refOf = (): string => (hasRef(store, head) ? head : "");
         if (before) {
           sh(["git", "fetch", "-q", "--depth=1", extra.path, head], { cwd: store });
           sh(["git", "update-ref", `refs/pins/${head}`, head], { cwd: store });
@@ -1759,7 +1763,7 @@ exec '${Bun.which("git")}' "$@"
   };
   const pinRefs = (t: Case, commit: string): number => readdirSync(join(t.tmp, "store/upstreams"))
     .map((d) => join(t.tmp, "store/upstreams", d))
-    .filter((s) => inStore(s, commit) && sh(["git", "rev-parse", "--verify", "--quiet", `refs/pins/${commit}`], { cwd: s, check: false }).code === 0)
+    .filter((s) => inStore(s, commit) && hasRef(s, commit))
     .length;
 
   vendorTest("a sync recovers a journal whose saved copies and old vendored copy hold symlinks", (t) => {
@@ -1885,11 +1889,11 @@ exec '${Bun.which("git")}' "$@"
         chmodSync(lock, 0o644);
       }
       expect(pinRefs(t, head)).toBe(1);
-      expect(sh(["git", "rev-parse", "--verify", "--quiet", `refs/pins/${head}`], { cwd: t.fork.path, check: false }).code).not.toBe(0);
+      expect(hasRef(t.fork.path, head)).toBe(false);
     }, ForkCase);
   });
 
-  for (const [when, call] of [["checks the new copy", "write-tree --prefix=vendor/extra/"], ["keeps the new commit", "update-ref refs/pins/"]] as const) {
+  for (const [when, call] of [["checks the new copy", "write-tree --prefix=vendor/extra/"], ["keeps the new commit", "update-ref refs/patchbook/holds/"]] as const) {
     vendorTest(`a sync killed while it ${when} is put right by the next sync`, (t) => {
       const extra = extraWithAChange(t, true);
       extra.write("c.log", "hidden\n");
@@ -2131,7 +2135,7 @@ exec '${Bun.which("git")}' "$@"
     extra.write("x/a.md", "x2\n");
     extra.write("y/a.md", "y2\n");
     const head = extra.commit("v2");
-    killSync(t, "update-ref refs/pins/");
+    killSync(t, "update-ref refs/patchbook/holds/");
     sh(["git", "clone", "-q", t.repo.path, "mate"], { cwd: t.tmp });
     const mate = new Repo(join(t.tmp, "mate"));
     t.pb(["sync", "other"], { cwd: mate.path });
@@ -2156,7 +2160,7 @@ exec '${Bun.which("git")}' "$@"
     const head = extra.commit("v2");
     sh(["git", "pull", "-q", "--ff-only"], { cwd: mirror });
     t.pb(["sync", "other"], { cwd: t.repo.path });
-    killSync(t, "update-ref refs/pins/");
+    killSync(t, "update-ref refs/patchbook/holds/");
     t.pb(["sync", "extra", "refs/heads/nope"], { cwd: t.repo.path, code: 1 });
     expect(pinRefs(t, head)).toBe(1);
   });
@@ -2208,7 +2212,7 @@ exec '${Bun.which("git")}' "$@"
     t.repo.commit("follow extra and more");
     const before = tree(t.repo.path);
     killSync(t, "write-tree --prefix=vendor/extra/");
-    killSync(t, "update-ref refs/pins/", "more");
+    killSync(t, "update-ref refs/patchbook/holds/", "more");
     const lock = t.repo.read(".patchbook/upstream.lock");
     t.repo.write(".patchbook/sync-more/lock", lock);
     t.repo.write(".patchbook/upstream.lock", lock.slice(0, lock.length / 2));
@@ -2308,7 +2312,7 @@ exec '${Bun.which("git")}' "$@"
   vendorTest("reads need no write to the pin ref", (t) => {
     t.missingScaffoldPatchBuild();
     const store = storeOf(t);
-    writeFileSync(join(store, "refs/pins", `${pinOf(t)}.lock`), "");
+    writeFileSync(join(store, "refs/patchbook/pins", `${pinOf(t)}.lock`), "");
     const files = t.pb(["upstream", "plugin"], { cwd: t.repo.path });
     expect(words(files.stdout)).toEqual(["README.md", "agents/helper.md", "skills/hello/SKILL.md"]);
     expect(files.stderr).toBe("");
@@ -2319,8 +2323,8 @@ exec '${Bun.which("git")}' "$@"
     const store = storeOf(t);
     const pin = pinOf(t);
     dropRefs(store);
-    mkdirSync(join(store, "refs/pins"), { recursive: true });
-    writeFileSync(join(store, "refs/pins", `${pin}.lock`), "");
+    mkdirSync(join(store, "refs/patchbook/pins"), { recursive: true });
+    writeFileSync(join(store, "refs/patchbook/pins", `${pin}.lock`), "");
     const files = t.pb(["upstream", "plugin"], { cwd: t.repo.path });
     expect(words(files.stdout)).toEqual(["README.md", "agents/helper.md", "skills/hello/SKILL.md"]);
     expect(files.stderr).toContain(`couldn't keep ${pin.slice(0, 7)} in the store`);
@@ -4046,7 +4050,7 @@ exec '${Bun.which("git")}' "$@"
     extra.write("b.md", "b\n");
     const head = extra.commit("b");
     const lock = lockOf(t);
-    doDuring(t, `update-ref refs/pins/${head}`, makeRepoLater(t));
+    doDuring(t, "update-ref refs/patchbook/holds/", makeRepoLater(t));
     const out = t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 });
     expect(out.stderr).toContain("the vendored copy of extra (vendor/extra) holds vendor/extra/proj/.git");
     expect(read(join(t.repo.path, "vendor/extra/proj/wip.txt"))).toBe("uncommitted\n");

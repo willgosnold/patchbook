@@ -49,12 +49,12 @@ export const withPin = (lock: string, pin: UpstreamPin): string => {
   return JSON.stringify({ ...doc, upstreams: [...doc.upstreams.filter((p) => p.name !== pin.name), pin] }, null, 2) + "\n";
 };
 
-/** Every `refs/pins/` reference in the shared store, as `<store folder> <ref>`. */
+/** Every reference patchbook keeps in the shared store, new and old, as `<store folder> <ref>`. */
 export const storeRefs = (t: Case): string[] => {
   const root = join(t.tmp, "store/upstreams");
   if (!existsSync(root)) return [];
   return readdirSync(root).sort().flatMap((d) =>
-    words(sh(["git", "for-each-ref", "--format=%(refname)", "refs/pins"], { cwd: join(root, d) }).stdout).map((r) => `${d} ${r}`));
+    words(sh(["git", "for-each-ref", "--format=%(refname)", "refs/pins", "refs/patchbook"], { cwd: join(root, d) }).stdout).map((r) => `${d} ${r}`));
 };
 export const gc = (store: string): void => void sh(["git", "gc", "-q", "--prune=now"], { cwd: store });
 

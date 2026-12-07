@@ -118,3 +118,101 @@ describe.skipIf(isRoot)("a failed run keeps a pin another repo made meanwhile", 
     }
   }, TIMEOUT);
 });
+
+describe("a store from an older patchbook", () => {
+  /** Lay the store out as older patchbooks did: one refs/pins/ ref per pin, nothing else. */
+  const oldLayout = (store: string): string[] => {
+    const pinned = words(sh(["git", "for-each-ref", "--format=%(objectname)", "refs/patchbook/pins"], { cwd: store }).stdout);
+    for (const ref of words(sh(["git", "for-each-ref", "--format=%(refname)"], { cwd: store }).stdout)) sh(["git", "update-ref", "-d", ref], { cwd: store });
+    for (const commit of pinned) sh(["git", "update-ref", `refs/pins/${commit}`, commit], { cwd: store });
+    return pinned;
+  };
+
+  const twoRepos = (t: Case) => {
+    const lib = new Repo(join(t.tmp, "lib"));
+    lib.write("a.txt", "one\n");
+    const first = lib.commit("one");
+    const repos = [folderRepo(t, "one", lib), folderRepo(t, "two", lib)] as const;
+    const store = readdirSync(join(t.tmp, "store/upstreams")).map((d) => join(t.tmp, "store/upstreams", d))[0]!;
+    return { lib, first, repos, store };
+  };
+
+  test("keeps its pins through gc, reads them and syncs past them", () => {
+    const t = new Case();
+    try {
+      const { lib, first, repos: [one, two], store } = twoRepos(t);
+      expect(oldLayout(store)).toEqual([first]);
+      gc(store);
+      expect(inStore(store, first)).toBe(true);
+      lib.write("a.txt", "two\n");
+      const head = lib.commit("two");
+      t.pb(["sync"], { cwd: one.path });
+      expect(pinOf(one)).toBe(head);
+      gc(store);
+      expect(inStore(store, first)).toBe(true);
+      rmSync(lib.path, { recursive: true });
+      expect(words(t.pb(["upstream", "lib"], { cwd: two.path }).stdout)).toEqual(["a.txt"]);
+      expect(t.pb(["upstream", "lib", "a.txt"], { cwd: one.path }).stdout).toBe("two\n");
+      expect(sh(["git", "rev-parse", `refs/pins/${first}`], { cwd: store }).stdout.trim()).toBe(first);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+
+  test.skipIf(isRoot)("reads a pin it holds under the old name without a warning when the new ref cannot be written", () => {
+    const t = new Case();
+    try {
+      const { first, repos: [one], store } = twoRepos(t);
+      oldLayout(store);
+      mkdirSync(join(store, "refs/patchbook"), { recursive: true });
+      writeFileSync(join(store, "refs/patchbook/pins"), "");
+      const read = t.pb(["upstream", "lib"], { cwd: one.path });
+      expect(read.stderr).toBe("");
+      expect(sh(["git", "rev-parse", `refs/pins/${first}`], { cwd: store }).stdout.trim()).toBe(first);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+
+  test("a pin survives an older patchbook's failed run dropping its refs/pins/ ref", () => {
+    const t = new Case();
+    try {
+      const { lib, repos: [one], store } = twoRepos(t);
+      lib.write("a.txt", "two\n");
+      const head = lib.commit("two");
+      t.pb(["sync"], { cwd: one.path });
+      sh(["git", "update-ref", "-d", `refs/pins/${head}`], { cwd: store });
+      gc(store);
+      expect(inStore(store, head)).toBe(true);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+});
+
+describe("a failed run that shares its commit with nobody", () => {
+  test.skipIf(isRoot)("leaves no reference behind, and a later run keeps the commit", () => {
+    const t = new Case();
+    try {
+      const lib = new Repo(join(t.tmp, "lib"));
+      lib.write("a.txt", "one\n");
+      lib.commit("one");
+      const one = folderRepo(t, "one", lib);
+      const store = readdirSync(join(t.tmp, "store/upstreams")).map((d) => join(t.tmp, "store/upstreams", d))[0]!;
+      lib.write("a.txt", "two\n");
+      const head = lib.commit("two");
+      const lock = join(one.path, ".patchbook/upstream.lock");
+      sh(["chmod", "a-w", lock], { cwd: t.tmp });
+      try {
+        t.pb(["sync"], { cwd: one.path, code: 1 });
+      } finally {
+        sh(["chmod", "u+w", lock], { cwd: t.tmp });
+      }
+      expect(sh(["git", "for-each-ref", "--points-at", head], { cwd: store }).stdout).toBe("");
+      t.pb(["sync"], { cwd: one.path });
+      expect(sh(["git", "for-each-ref", "--format=%(refname)", "--points-at", head], { cwd: store }).stdout.trim()).toBe(`refs/patchbook/pins/${head}`);
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+});

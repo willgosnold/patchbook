@@ -274,7 +274,7 @@ describe("FailedTrackTest", () => {
     const done = t.pb(["track", "lib", lib.path], { cwd: t.fork.path });
     expect(done.stdout).toStartWith(`lib: pinned ${commit.slice(0, 7)}.`);
     expect(done.stderr).toContain("installed a pre-commit hook");
-    expect(storeRefs(t).map((r) => r.split(" ")[1])).toEqual([`refs/pins/${commit}`]);
+    expect(storeRefs(t).map((r) => r.split(" ")[1])).toEqual([`refs/patchbook/pins/${commit}`]);
   }, ForkCase);
 
   permissionTest("a track that fails keeps a store reference another repo made", (t) => {
@@ -284,7 +284,7 @@ describe("FailedTrackTest", () => {
     other.commit("start");
     t.pb(["init", "--upstream", lib.path, "--name", "lib", "--output-from", "", "--output-to", "out"], { cwd: other.path });
     const before = storeRefs(t);
-    expect(before.map((r) => r.split(" ")[1])).toEqual([`refs/pins/${commit}`]);
+    expect(before.map((r) => r.split(" ")[1])).toEqual([`refs/patchbook/pins/${commit}`]);
     trackRefused(t, lib.path);
     expect(storeRefs(t)).toEqual(before);
   }, ForkCase);

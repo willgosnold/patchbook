@@ -14,6 +14,31 @@ import { storeDir, type Table } from "./settings.ts";
 import { readLastSync } from "./sync.ts";
 
 export type Pin = { commit?: string; tree?: string };
+
+/** One ref per pinned commit, shared by every repo and worktree that pins it. Older patchbooks kept them under refs/pins/, and delete one there when a run of theirs fails, so these live elsewhere. */
+const PINS = "refs/patchbook/pins/";
+const LEGACY_PINS = "refs/pins/";
+/** One ref per run that pins a commit, until the run succeeds. */
+const HOLDS = "refs/patchbook/holds/";
+
+type Hold = { u: Upstream; ref: string; commit: string };
+let pending: Hold[] | null = null;
+
+/** Run `work` as one: the commits it pins are kept for good if it succeeds, and their holds are dropped if it throws. */
+export async function asOneRun<T>(work: () => Promise<T>): Promise<T> {
+  if (pending) return work();
+  const holds: Hold[] = (pending = []);
+  try {
+    const done = await work();
+    pending = null;
+    for (const h of holds) h.u.settle(h.ref, h.commit);
+    return done;
+  } catch (e) {
+    pending = null;
+    for (const h of holds) h.u.release(h.ref);
+    throw e;
+  }
+}
 type Files = Map<string, File>;
 
 export function defaultName(remote: string, path: string): string {
@@ -182,39 +207,70 @@ export class Upstream {
     return resolved(ref) ?? this.fetch(ref);
   }
 
-  /** Only a pin gets a ref, so a head that was only looked at stays prunable. */
+  /** Only a pin gets a ref, so a head that was only looked at stays prunable. No run deletes one, so a pin another repo shares is never dropped under it. */
   keep(commit: string): string {
     this.have(commit);
-    if (!this.kept(commit)) git(["update-ref", `refs/pins/${commit}`, commit], { cwd: this.gitDir() });
+    if (!this.kept(commit)) git(["update-ref", `${PINS}${commit}`, commit], { cwd: this.gitDir() });
     return commit;
   }
 
   kept(commit: string): boolean {
-    const held = spawn(["git", "rev-parse", "--verify", "--quiet", `refs/pins/${commit}`], { cwd: this.gitDir() });
+    return this.refHolds(`${PINS}${commit}`, commit);
+  }
+
+  private refHolds(ref: string, commit: string): boolean {
+    const held = spawn(["git", "rev-parse", "--verify", "--quiet", ref], { cwd: this.gitDir() });
     return decode(held.stdout).trim() === commit;
   }
 
-  /** Every commit `keep` holds a reference for, read without making the store. */
-  keptCommits(): Set<string> {
-    const d = this.storeRepo();
-    if (!exists(d)) return new Set();
-    const refs = git(["for-each-ref", "--format=%(refname)", "refs/pins/"], { cwd: d });
-    return new Set(refs.split("\n").filter(Boolean).map((r) => r.slice("refs/pins/".length)));
+  /** A name for `hold` that no other run shares, so dropping it can't drop another run's. */
+  holdName(): string {
+    return `${HOLDS}${process.pid}-${randomUUID()}`;
   }
 
-  /** Undo `keep` for a commit that did not become the pin. */
-  unkeep(commit: string): void {
-    spawn(["git", "update-ref", "-d", `refs/pins/${commit}`], { cwd: this.gitDir() });
+  /** Keep a commit for a run that may still fail, under the run's own name. */
+  hold(ref: string, commit: string): void {
+    this.have(commit);
+    git(["update-ref", ref, commit], { cwd: this.gitDir() });
+  }
+
+  /** The run that held `commit` pinned it: keep it for good once the run around this one succeeds, or now if there is none. */
+  settle(ref: string, commit: string): void {
+    if (pending) pending.push({ u: this, ref, commit });
+    else this.promote(ref, commit);
+  }
+
+  /** A pin whose keep fails stays held, which gc respects as well. */
+  private promote(ref: string, commit: string): void {
+    try {
+      this.keep(commit);
+    } catch (e) {
+      if (!(e instanceof Fail)) throw e;
+      return;
+    }
+    this.release(ref);
+  }
+
+  /** Drop a hold. A journal from an older patchbook names a commit, kept under a ref other repos may share, so that is left alone. */
+  release(ref: string): void {
+    if (ref.startsWith(HOLDS)) spawn(["git", "update-ref", "-d", ref], { cwd: this.gitDir() });
   }
 
   /** `keep` for a pin that is read: a store that cannot take the ref still serves the read, with a warning. */
   heal(commit: string): string {
     this.have(commit);
     try {
-      this.keep(commit);
+      if (!pending) this.keep(commit);
+      else if (!this.kept(commit) && !pending.some((h) => h.commit === commit && h.u.gitDir() === this.gitDir())) {
+        const ref = this.holdName();
+        this.hold(ref, commit);
+        pending.push({ u: this, ref, commit });
+      }
     } catch (e) {
       if (!(e instanceof Fail)) throw e;
-      warn(`patchbook: couldn't keep ${commit.slice(0, 7)} in ${this.inRepo ? "this repo" : "the store"}, so git gc may prune it. ${e.message}\n`);
+      if (!this.refHolds(`${LEGACY_PINS}${commit}`, commit)) {
+        warn(`patchbook: couldn't keep ${commit.slice(0, 7)} in ${this.inRepo ? "this repo" : "the store"}, so git gc may prune it. ${e.message}\n`);
+      }
     }
     return commit;
   }

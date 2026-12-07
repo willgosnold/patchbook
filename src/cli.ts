@@ -17,8 +17,8 @@ import { cmdIntent, cmdRecord } from "./record.ts";
 import { checkUpstreamRemote, notThisRepo } from "./remote.ts";
 import { cmdConfig } from "./settings.ts";
 import { cmdSkill, folderFail, installSkill, recordSkill, SCHEDULE, leftBehindSkill } from "./skill.ts";
-import { absoluteRemote, defaultName, cmdUpstream, treePaths, type Upstream, upstreamFolder } from "./store.ts";
-import { cmdCheck, cmdSync, release, syncUpstream } from "./sync.ts";
+import { absoluteRemote, asOneRun, defaultName, cmdUpstream, treePaths, type Upstream, upstreamFolder } from "./store.ts";
+import { cmdCheck, cmdSync, syncUpstream } from "./sync.ts";
 import { Undo } from "./undo.ts";
 
 // The release build replaces process.env.PATCHBOOK_VERSION at compile time with --define.
@@ -106,33 +106,18 @@ function refuseDanglingLinks(root: string): void {
   }
 }
 
-function bestEffort<T>(step: () => T): T | undefined {
-  try {
-    return step();
-  } catch {
-    return undefined;
-  }
-}
-
 async function allOrNothing<T>(book: Book, command: string, vendored: readonly Upstream[], write: (undo: Undo) => Promise<T>): Promise<T> {
   const undo = new Undo();
   const gitFiles = git(["rev-parse", "--path-format=absolute", "--git-path", "config", "--git-path", "index"], { cwd: book.root }).split("\n");
   for (const p of [resolve(book.dir), ...gitFiles, ...vendored.flatMap((u) => (u.vendor ? [u.vendor] : []))]) undo.hold(p);
-  const keptBefore = vendored.map((u) => u.keptCommits());
   try {
-    return await printOnSuccess(() => write(undo));
+    return await printOnSuccess(() => asOneRun(() => write(undo)));
   } catch (e) {
-    const pinned = vendored.map((u) => bestEffort(() => u.pin().commit));
     const stuck = undo.restore();
     if (stuck.length) {
       warn(`patchbook: ${command} couldn't put these back as they were:\n  ` + stuck.join("\n  ")
         + `\nCheck that you can write to them, and put them back yourself before you run ${command} again.\n`);
     }
-    // The store is shared, so only a reference this run added goes. A lock the failure left unreadable keeps the reference, not the error.
-    vendored.forEach((u, i) => {
-      const commit = pinned[i];
-      if (commit && !keptBefore[i]!.has(commit)) bestEffort(() => release(book, u, commit));
-    });
     throw e;
   }
 }

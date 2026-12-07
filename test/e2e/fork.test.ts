@@ -6496,9 +6496,9 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     const files = (): string[] => sh(["find", ".", "-type", "f", "-exec", "cat", "{}", "+"], { cwd: changes }).stdout.split("\n");
     const ours = files();
     lib.write("src/lib.txt", "a\nb\nc\nd\nE\n");
-    const head = lib.commit("lib v2");
-    mkdirSync(join(storeOf(t), "refs/pins"), { recursive: true });
-    writeFileSync(join(storeOf(t), "refs/pins", `${head}.lock`), "");
+    lib.commit("lib v2");
+    mkdirSync(join(storeOf(t), "refs/patchbook"), { recursive: true });
+    writeFileSync(join(storeOf(t), "refs/patchbook/holds"), "");
     t.pb(["sync", "lib"], { cwd: t.fork.path, code: 1 });
     expect(files()).toEqual(ours);
     expect(read(join(t.fork.path, ".patchbook/upstream.lock"))).toBe(lock);
