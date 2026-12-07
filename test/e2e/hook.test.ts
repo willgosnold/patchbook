@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { paste } from "../paste.ts";
 import { CALLS, CMD, Case, Repo, TIMEOUT, type Run, lefthookCommand, lefthookJob, lefthookJsonCommand, lefthookTomlCommand, permissionTest, PRE_COMMIT_RUNS_ALWAYS, preCommitHook, quoted, sh, splitWords, words } from "../helpers";
@@ -67,7 +67,7 @@ permissionTest("init warns and completes when it cannot edit a read-only husky h
     repo.write(".husky/pre-commit", "npm test\n", 0o444);
     repo.commit("husky");
     installManager(repo, ".husky");
-    const cantEdit = `patchbook: couldn't put patchbook in .husky/pre-commit (couldn't open ${join(repo.path, ".husky/pre-commit")}: permission denied). `
+    const cantEdit = `patchbook: couldn't put patchbook in .husky/pre-commit (couldn't open ${join(realpathSync(repo.path), ".husky/pre-commit")}: permission denied). `
       + "Put these lines at the top:\n\n# patchbook: record hand edits";
     const init = t.pb(["init", "--upstream", up.path], { cwd: repo.path });
     expect(init.stderr).toContain(cantEdit);

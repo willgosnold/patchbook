@@ -1567,7 +1567,7 @@ exec '${Bun.which("git")}' "$@"
   test("a fetch waits for another fetch's shallow.lock", async () => {
     const t = new VendorCase();
     try {
-      const lock = join(emptyStore(t), "shallow.lock");
+      const lock = join(realpathSync(emptyStore(t)), "shallow.lock");
       writeFileSync(lock, "");
       const fetches = join(t.tmp, "fetches");
       const git = sh(["sh", "-c", "command -v git"], { cwd: t.tmp }).stdout.trim();
@@ -1586,7 +1586,7 @@ exec '${Bun.which("git")}' "$@"
   }, TIMEOUT);
 
   vendorTest("a fetch refuses a shallow.lock a crashed git left behind", (t) => {
-    const lock = join(emptyStore(t), "shallow.lock");
+    const lock = join(realpathSync(emptyStore(t)), "shallow.lock");
     writeFileSync(lock, "");
     const hourAgo = new Date(Date.now() - 3600_000);
     utimesSync(lock, hourAgo, hourAgo);
