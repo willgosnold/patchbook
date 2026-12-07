@@ -160,9 +160,6 @@ async function cmdInit(args: {
     if (skill?.blocked.length) throw folderFail(skill.blocked);
     return 0;
   }
-  if (args.vendor !== null) {
-    throw new Fail("--vendor needs --output-to: the root upstream of a fork builds into the whole repo, so no folder can hold a vendored copy of it. To vendor another upstream, use patchbook track --vendor.");
-  }
   const text = configText("fork", upstreamToml(name, args.upstream, args.path, args.branch, ""));
   const book = await Book.fromText(root, text);
   book.refuseLinks();
@@ -244,7 +241,10 @@ export const PROGRAM: Program = {
         outputFrom: option("dir", "the staged folder that ships, with --output-to"),
         vendor: option("dir", "also keep a byte-for-byte copy of upstream in <dir>"),
       },
-      requires: [["outputFrom", "outputTo"]],
+      requires: [
+        ["outputFrom", "outputTo"],
+        ["vendor", "outputTo", "the root upstream of a fork builds into the whole repo, so no folder can hold a vendored copy of it. To vendor another upstream, use `patchbook track --vendor`."],
+      ],
       run: (a) => cmdInit({ ...a, upstream: absoluteRemote(a.upstream), path: a.path ?? "", outputFrom: a.outputFrom ?? "" }),
     }),
     track: command({

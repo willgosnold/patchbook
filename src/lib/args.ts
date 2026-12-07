@@ -73,8 +73,8 @@ export interface Command {
   readonly options: readonly (OptionSpec & { readonly key: string; readonly flag: `--${string}` })[];
   /** Groups of argument and option keys. A command line gives at most one key of each group. */
   readonly exclusive: readonly (readonly string[])[];
-  /** Pairs of keys: a command line that gives the first must give the second. */
-  readonly requires: readonly (readonly [string, string])[];
+  /** Pairs of keys, each with an optional reason: a command line that gives the first must give the second. */
+  readonly requires: readonly (readonly [string, string, string?])[];
   readonly run: Run<Readonly<Record<string, Raw>>>;
 }
 
@@ -92,7 +92,7 @@ export function command<const A extends Record<string, ArgSpec> = {}, const O ex
   args?: A;
   options?: O;
   exclusive?: readonly (readonly NoInfer<(keyof A | keyof O) & string>[])[];
-  requires?: readonly (readonly [NoInfer<(keyof A | keyof O) & string>, NoInfer<(keyof A | keyof O) & string>])[];
+  requires?: readonly (readonly [NoInfer<(keyof A | keyof O) & string>, NoInfer<(keyof A | keyof O) & string>, string?])[];
   run: Run<Values<A, O>>;
 }): Command {
   const args = Object.entries(c.args ?? {}).map(([key, spec]) => ({ ...spec, key }));
@@ -146,7 +146,7 @@ export type Problem =
   | { readonly kind: "not-a-choice"; readonly choices: readonly string[]; readonly value: string }
   | { readonly kind: "repeated-option"; readonly flag: string }
   | { readonly kind: "conflict"; readonly given: string; readonly with: string }
-  | { readonly kind: "requires"; readonly given: string; readonly needs: string };
+  | { readonly kind: "requires"; readonly given: string; readonly needs: string; readonly why: string | null };
 
 /**
  * Read argv (without the runtime and script) into an Outcome. Never throws for user input.
@@ -169,7 +169,7 @@ export type Problem =
  * 7. Positionals fill args in order; a rest arg takes all that remain; one too many is an extra argument;
  *    an empty word is refused unless its arg allows one; a choice arg refuses a word outside its set.
  * 8. At the end: the first required arg with no value, then the first required option not given, is `missing`.
- *    Then the first `requires` pair whose first key was given without its second is refused.
+ *    Then the first `requires` pair whose first key was given without its second is refused, with its reason if it has one.
  * The first problem found, scanning left to right, is the one reported.
  */
 export function parseArgv(program: Program, argv: readonly string[]): Outcome {
@@ -274,7 +274,7 @@ function parseCommand(c: Command, argv: readonly string[]): Record<string, Raw> 
   const absent = c.options.find((o) => o.kind === "value" && o.need === "required" && !given.has(o.key));
   if (absent) refuse({ kind: "missing", what: optionCell(absent) });
   const unmet = c.requires.find(([key, needed]) => present.has(key) && !present.has(needed));
-  if (unmet) refuse({ kind: "requires", given: shown(unmet[0]), needs: shown(unmet[1]) });
+  if (unmet) refuse({ kind: "requires", given: shown(unmet[0]), needs: shown(unmet[1]), why: unmet[2] ?? null });
   return values;
 }
 
@@ -306,7 +306,7 @@ function describe(p: Problem): string {
     case "conflict":
       return `${p.given} can't go with ${p.with}`;
     case "requires":
-      return `${p.given} needs ${p.needs}`;
+      return p.why === null ? `${p.given} needs ${p.needs}` : `${p.given} needs ${p.needs}: ${p.why}`;
   }
 }
 

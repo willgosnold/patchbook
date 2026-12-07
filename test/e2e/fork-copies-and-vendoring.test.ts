@@ -828,7 +828,7 @@ describe("ForkTest", () => {
   forkTest("init refuses vendor in the fork layout and writes nothing", (t) => {
     sh(["git", "clone", "-q", t.up.path, "plain"], { cwd: t.tmp });
     const plain = join(t.tmp, "plain");
-    const init = t.pb(["init", "--upstream", t.up.path, "--vendor", "lib"], { cwd: plain, code: 1 });
+    const init = t.pb(["init", "--upstream", t.up.path, "--vendor", "lib"], { cwd: plain, code: 2 });
     expect(init.stderr).toContain("--vendor needs --output-to");
     expect(init.stderr).toContain("the root upstream of a fork builds into the whole repo");
     expect(existsSync(join(plain, ".patchbook"))).toBe(false);
