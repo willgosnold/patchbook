@@ -476,6 +476,40 @@ describe("VendorTest", () => {
     expect(readdirSync(outside)).toEqual([]);
   });
 
+  for (const [how, saved] of [
+    ["before it wrote the new pin", null],
+    ["while it wrote the new pin, with other upstreams pinned", "others"],
+    ["while it wrote the first pin of the repo", ""],
+  ] as const) {
+    vendorTest(`a sync journal of an upstream with no pin yet, killed ${how}, recovers upstream's link out of the repo`, (t) => {
+      const outside = join(t.tmp, "outside");
+      mkdirSync(outside);
+      const extra = new Repo(join(t.tmp, "extra"));
+      extra.write("a.md", "a\n");
+      symlinkSync(outside, join(extra.path, "far"));
+      extra.commit("v1");
+      t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
+      const to = lockPin(t.repo.read(".patchbook/upstream.lock"), "extra");
+      const lock = JSON.parse(t.repo.read(".patchbook/upstream.lock"));
+      lock.upstreams = lock.upstreams.filter((p: { name: string }) => p.name !== "extra");
+      writeFileSync(join(t.repo.path, ".patchbook/upstream.lock"), JSON.stringify(lock));
+      const journal = join(t.repo.path, ".patchbook/sync-extra");
+      mkdirSync(join(journal, "old"), { recursive: true });
+      writeFileSync(join(journal, "pin"), JSON.stringify({ from: " ", to: `${to.commit} ${to.tree}`, rewrite: false, added: "", vendor: "vendor/extra", copy: true, made: "" }));
+      writeFileSync(join(journal, "old/a.md"), "a\n");
+      symlinkSync(outside, join(journal, "old/far"));
+      rmSync(join(t.repo.path, "vendor/extra"), { recursive: true });
+      if (saved !== null) {
+        writeFileSync(join(journal, "lock"), saved && JSON.stringify(lock));
+        writeFileSync(join(t.repo.path, ".patchbook/upstream.lock"), '{"version":1,"upst');
+      }
+      t.pb(["sync", "extra"], { cwd: t.repo.path });
+      expect(existsSync(journal)).toBe(false);
+      expect(readlinkSync(join(t.repo.path, "vendor/extra/far"))).toBe(outside);
+      expect(readdirSync(outside)).toEqual([]);
+    });
+  }
+
   const nestedGits: [string, string, string, (repo: { path: string }) => void][] = [
     ["a repo of its own", "lib", "lib/.git", (repo) => {
       mkdirSync(join(repo.path, "lib"));

@@ -595,11 +595,11 @@ function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
   return null;
 }
 
-/** The pin a torn journal's saved lock held for `u`, which recovery writes back. */
+/** The pin a torn journal's saved lock held for `u`, which recovery writes back. An empty saved lock, which recovery deletes the lock for, holds none. */
 function tornFrom(u: Upstream, j: string): string | null {
   try {
-    const pin = parseLock(readText(join(j, "lock"))).find((p) => p.name === u.name);
-    return pin ? spell(pin) : null;
+    const text = readText(join(j, "lock"));
+    return spell((text ? parseLock(text) : []).find((p) => p.name === u.name) ?? {});
   } catch (e) {
     if (!(e instanceof Fail)) throw e;
     return null;
