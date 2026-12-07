@@ -334,6 +334,12 @@ export class Upstream {
   files(commit: string): Files {
     this.have(commit);
     const files = treeFiles(this.gitDir(), commit, this.path, `upstream ${this.name}`);
+    // git lists a path that names a file as that one file, which comes back as "" once the path is cut off.
+    if (this.path && files.has("") && git(["cat-file", "-t", `${commit}:${this.path}`], { cwd: this.gitDir() }) === "blob") {
+      const folder = posix.dirname(this.path);
+      const then = folder === "." ? "Leave the path out to take the whole upstream instead." : `Name the folder that holds it, ${quote(folder)}, instead.`;
+      throw new Fail(`upstream ${this.name}'s path ${quote(this.path)} is a file, and patchbook takes a folder of an upstream, not one file. ${then} Nothing was changed.`);
+    }
     refuseClimbingPaths(this.name, files.keys());
     return files;
   }

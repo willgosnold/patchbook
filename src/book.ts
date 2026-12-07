@@ -91,7 +91,7 @@ const inPatchbook = (path: string) => {
 export function refuseFoldedUpstream(paths: Iterable<string>, from = ""): void {
   const folded = Array.from(paths).find((p) => inPatchbook(p) && !under(p, PB));
   if (folded !== undefined) {
-    const where = from ? `${joinPath(from, folded)}, which this fork builds at ${folded}, and that` : `${folded}, which`;
+    const where = from ? `${quote(joinPath(from, folded))}, which this fork builds at ${quote(folded)}, and that` : `${quote(folded)}, which`;
     throw new Fail(`upstream has ${where} is ${PB} on macOS and Windows. patchbook can't fork an upstream with a folder that is ${PB} on macOS and Windows.`);
   }
 }
@@ -469,15 +469,16 @@ export class Book {
     this.readPlaceholders();
   }
 
-  static async fromText(root: string, config: string): Promise<Book> {
-    refuseLinked(root, [join(root, PB)].filter(isSymlink));
+  /** `hint` ends the refusal of a `.patchbook` that is a link, as for `refuseLinks`. */
+  static async fromText(root: string, config: string, hint = ""): Promise<Book> {
+    refuseLinked(root, [join(root, PB)].filter(isSymlink), hint);
     const book = new Book(root, config);
     book.hooks = await loadHooks(book.dir);
     return book;
   }
 
-  static async open(root: string): Promise<Book> {
-    return Book.fromText(root, readText(join(root, PB, "config.toml")));
+  static async open(root: string, hint = ""): Promise<Book> {
+    return Book.fromText(root, readText(join(root, PB, "config.toml")), hint);
   }
 
   /** The folder with the nearest `.patchbook/config.toml`, here or above, without loading it. */
@@ -488,10 +489,10 @@ export class Book {
     }
   }
 
-  static async find(start?: string): Promise<Book> {
-    const root = Book.root(start);
+  static async find(hint = ""): Promise<Book> {
+    const root = Book.root();
     if (root === null) throw new NoBook(`no ${PB}/config.toml here or above. Start one with \`patchbook clone\` or \`patchbook init\`.`);
-    return Book.open(root);
+    return Book.open(root, hint);
   }
 
   /** A path in what patchbook records: `blocks/`, `changes/`, `series` and `build.lock`. The first call refuses links there, and every call
@@ -559,7 +560,7 @@ export class Book {
       const vendored = this.folderOf(a.vendor);
       const unsafe = unsafeVendor(this.root, a.vendor);
       if (unsafe) {
-        throw new Fail(`the vendored copy of ${a.name} (${vendored || "."}) ${unsafe}. Every sync replaces it. Change vendor for ${a.name} to a folder inside the repo, other than ${PB} and ${GIT}.`);
+        throw new Fail(`the vendored copy of ${a.name} (${vendored ? quote(vendored) : "."}) ${unsafe}. Every sync replaces it. Change vendor for ${a.name} to a folder inside the repo, other than ${PB} and ${GIT}.`);
       }
       const written = "A build writes there, but a vendored copy must match upstream exactly.";
       const own = this.outputFolder(a);

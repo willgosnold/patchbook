@@ -929,9 +929,10 @@ function refuseProblems(book: Book, a: Assembly, recorded?: readonly string[]): 
 }
 
 async function runHook(undo: Undo) {
-  const book = await Book.find();
+  const skip = ", or skip the hook once with PATCHBOOK_HOOK=0";
+  const book = await Book.find(skip);
   if (!setting("hook.enabled", book)[0]) return 0;
-  book.refuseLinks(", or skip the hook once with PATCHBOOK_HOOK=0");
+  book.refuseLinks(skip);
   refuseMergedUpstream(book, "hook");
   const lock = readBuildLock(book);
   const readEdits = placeholderOutputs(book).filter((p) => !leftByLastBuild(book, lock, p)).map((p) => inRepo(book, p));

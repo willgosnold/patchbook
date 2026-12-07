@@ -509,6 +509,16 @@ describe("IntentWithoutAModelTest", () => {
       t.pb(["build"], { cwd: t.repo.path });
     });
 
+    vendorTest("record with an intent keeps the intent of an entry someone wrote, and says the given intent doesn't replace it", (t) => {
+      const entries = t.missingScaffoldPatchBuild();
+      const skill = "skills/hello/SKILL.md";
+      t.repo.write(skill, t.repo.read(skill).replace("Say hello in T3.", "Say hi in T3."));
+      const run = t.pb(["record", "--intent", "Say hi."], { cwd: t.repo.path });
+      expect(read(entries)).toContain("rules: t3\nintent: Speak T3.\n");
+      expect(run.stdout).toMatch(new RegExp(`^entry    ${LABEL} updated\\nintent   not used\\n`
+        + `intent   may be stale: ${LABEL} \\(the given intent doesn't replace an entry intent someone wrote\\)\\. Edit them by hand to cover these edits\\n$`));
+    });
+
     vendorTest("record with an intent and a failing model writes the intent it was given, not patchbook's", (t) => {
       const entries = edit(t);
       breakModel(t, "exit");
