@@ -3493,6 +3493,9 @@ exec '${Bun.which("git")}' "$@"
     ["goes through a repo link to nothing", "../../dang"],
     ["goes through another of its links", "sub/escape"],
     ["goes through a repo link into the vendored copy", "../../door/sub/escape"],
+    ["goes through a repo link to the folder above the copy", "../../up/extra/sub/escape"],
+    ["goes through a repo link to the repo root", "../../top/vendor/extra/sub/escape"],
+    ["goes into .patchbook, where recovery puts back saved links", "../../.patchbook/changes/x"],
     ["leads into .git", "../../.GIT/hooks"],
   ] as const) {
     vendorTest(`a sync journal whose old/ holds a relative link that ${what} is left for the user`, (t) => {
@@ -3504,6 +3507,8 @@ exec '${Bun.which("git")}' "$@"
       symlinkSync(join(t.tmp, "outside"), join(t.repo.path, "escape"));
       symlinkSync(join(t.tmp, "outside/missing"), join(t.repo.path, "dang"));
       symlinkSync("vendor/extra", join(t.repo.path, "door"));
+      symlinkSync("vendor", join(t.repo.path, "up"));
+      symlinkSync(".", join(t.repo.path, "top"));
       symlinkSync(target, join(journal, "old/leak"));
       const before = tree(t.repo.path);
       const out = t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 });

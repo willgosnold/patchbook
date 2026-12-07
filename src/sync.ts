@@ -608,7 +608,7 @@ function tornFrom(u: Upstream, j: string): string | null {
 /**
  * Where a link in `dir` to `target` goes when it leaves `root` or reaches `.git`, or null. The copy on disk is about to be replaced by `old`, so a
  * path into it can't be followed there. A path that stays in the copy counts as unknown when it passes through another of `old`'s links, and a path
- * outside it when a link on disk takes it into the copy. Anywhere else the links on disk are followed. A `..` after a name could climb out of a
+ * outside it when any part of it, once links on disk are followed, is in the copy or in `.patchbook`, where recovery puts back saved links. Anywhere else the links on disk are followed. A `..` after a name could climb out of a
  * link, so it counts as unknown too.
  */
 function linkLeads(root: string, vendor: string, old: string, dir: string, target: string): string | null {
@@ -630,7 +630,8 @@ function linkLeads(root: string, vendor: string, old: string, dir: string, targe
   for (let p = lands; p !== dirname(p); p = dirname(p)) {
     // resolve() stops at a link to nothing, and a write through it makes the file it names.
     if (isSymlink(p) && !exists(p)) return `leads through ${relative(root, p)}, a link to nothing`;
-    if (isSymlink(p) && !under(relative(vendor, resolve(p)), "..")) return `may lead anywhere, since it goes through ${relative(root, p)} into the vendored copy`;
+    if (!under(relative(vendor, resolve(p)), "..")) return `may lead anywhere, since ${relative(root, p)} is in the vendored copy once links are followed`;
+    if (under(relative(root, resolve(p)).toLowerCase(), PB)) return `may lead anywhere, since ${relative(root, p)} is in ${PB}, which recovery rewrites`;
   }
   if (rel.split("/").some(segmentNamesGit)) return `leads into ${GIT}`;
   return null;
