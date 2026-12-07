@@ -578,7 +578,8 @@ function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
   const torn = now === null && lexists(join(j, "lock"));
   // recover drops such a journal, or refuses it, without moving old/ back.
   if ((!record.rewrite && now === record.to) || (now !== record.from && !torn)) return null;
-  const commit = record.from.split(" ")[0]!;
+  // An upstream with no pin yet had its copy checked against the commit it was syncing to.
+  const commit = record.from.split(" ")[0] || record.to.split(" ")[0]!;
   const shipped: ReadonlyMap<string, File> = commit && (!torn || tornFrom(u, j) === record.from) ? u.files(commit) : new Map();
   const vendor = join(resolve(dirname(u.vendor)), basename(u.vendor));
   for (const rel of links) {
@@ -607,7 +608,7 @@ function tornFrom(u: Upstream, j: string): string | null {
 
 /**
  * Where a link in `dir` to `target` goes when it leaves `root` or reaches `.git`, or null. The copy on disk is about to be replaced by `old`, so a
- * path into it can't be followed there. A path that stays in the copy counts as unknown when it passes through another of `old`'s links, and a path
+ * path into it can't be followed there. A path that stays in the copy counts as unknown when it reaches another of `old`'s links, and a path
  * outside it when any part of it, once links on disk are followed, is in the copy or in `.patchbook`, where recovery puts back saved links. Anywhere else the links on disk are followed. A `..` after a name could climb out of a
  * link, so it counts as unknown too.
  */
@@ -619,9 +620,9 @@ function linkLeads(root: string, vendor: string, old: string, dir: string, targe
   const inCopy = relative(vendor, lands);
   if (!under(inCopy, "..")) {
     const steps = inCopy.split("/").filter(Boolean);
-    for (let i = 1; i < steps.length; i++) {
+    for (let i = 1; i <= steps.length; i++) {
       const via = steps.slice(0, i).join("/");
-      if (isSymlink(join(old, via))) return `may lead anywhere, since it goes through old/${via}, another link`;
+      if (isSymlink(join(old, via))) return `may lead anywhere, since it goes to old/${via}, another link`;
     }
     return relative(root, lands).split("/").some(segmentNamesGit) ? `leads into ${GIT}` : null;
   }
