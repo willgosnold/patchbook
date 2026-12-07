@@ -619,6 +619,29 @@ test("a fork init names the repo it follows without the password of its upstream
   }
 }, TIMEOUT);
 
+test("a refused fork init does not print the password in a remote", () => {
+  const t = new Case();
+  try {
+    fakeSsh(t);
+    const up = new Repo(join(t.tmp, "upstream"));
+    up.write("app.txt", "one\n");
+    up.commit("start");
+    const fork = forkOf(t, up);
+    sh(["git", "remote", "add", "upstream", `ssh://user:s3cretpw@fake${up.path}`], { cwd: fork.path });
+    sh(["git", "clone", "-q", up.path, "moved"], { cwd: t.tmp });
+    const moved = new Repo(join(t.tmp, "moved"));
+    moved.write("app.txt", "two\n");
+    moved.commit("two");
+    const refused = t.pb(["init", "--upstream", `ssh://user@fake${moved.path}`], { cwd: fork.path, code: 1 });
+    expect(refused.stderr).toContain("the upstream remote and --upstream serve different commits for main");
+    expect(refused.stderr).toContain(`The remote fetches ssh://user@fake${up.path}, --upstream is ssh://user@fake${moved.path}`);
+    expect(refused.stderr).not.toContain("s3cretpw");
+  } finally {
+    delete process.env["GIT_SSH_COMMAND"];
+    t.cleanup();
+  }
+}, TIMEOUT);
+
 for (const [how, branch, onRemote] of [["a branch only the given url has", "feature", false]] as const) {
   test(`a fork init says the remote serves different commits for ${how} and names the tip on each side`, () => {
     const t = new Case();

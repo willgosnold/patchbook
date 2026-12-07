@@ -22,7 +22,7 @@ describe("VendorTest", () => {
     .length;
 
   describe("where chmod blocks writes, so not as root", () => {
-    for (const [what, blocked] of [["a change file", ".patchbook/changes/tweak/base"]] as const) {
+    for (const [what, blocked] of [["the lock", ".patchbook/upstream.lock"]] as const) {
       for (const layout of ["vendored"]) {
         permissionTest(`a failed sync leaves the changes as they were when ${what} cannot be written, in the ${layout} layout`, (t) => {
           const extra = extraWithAChange(t, layout === "vendored");

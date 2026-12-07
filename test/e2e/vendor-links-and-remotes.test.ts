@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Case, Repo, TIMEOUT, permissionTest, sh } from "../helpers";
 import { read, isSymlink, tree, lockPin, markerScript, setRemote, VendorCase, vendorTest } from "../e2e-fixtures.ts";
 
-import { setOutputFolder, spellings, plantSentinel, extraAt, lockOf, statusOf, noJournal, sentinelOf } from "./vendor-shared.ts";
+import { setOutputFolder, plantSentinel, extraAt, lockOf, statusOf, noJournal, sentinelOf } from "./vendor-shared.ts";
 
 describe("VendorTest", () => {
   const linkBecomesFolder = (t: VendorCase): void => {
@@ -108,22 +108,18 @@ describe("VendorTest", () => {
     });
   }
 
-  for (const [spelled, spell] of spellings) {
-    vendorTest(`output folder cannot be under a link to the repo root${spelled}`, (t) => {
-      t.missingScaffoldPatchBuild();
-      symlinkSync(t.tmp, join(t.tmp, "via"));
-      symlinkSync(t.repo.path, join(t.tmp, "alias"));
-      symlinkSync(".", join(t.repo.path, "lnkroot"));
-      setOutputFolder(t, spell(t, "lnkroot/out"));
-      t.repo.commit("a link to the repo root");
-      const before = tree(t.repo.path);
-      for (const args of [["build", "--force"], ["build"], ["status"]]) {
-        const out = t.pb(args, { cwd: t.repo.path, code: 1 });
-        expect(out.stderr).toContain("is under lnkroot, which is a link");
-        expect(tree(t.repo.path)).toEqual(before);
-      }
-    });
-  }
+  vendorTest("output folder cannot be under a link to the repo root", (t) => {
+    t.missingScaffoldPatchBuild();
+    symlinkSync(".", join(t.repo.path, "lnkroot"));
+    setOutputFolder(t, "lnkroot/out");
+    t.repo.commit("a link to the repo root");
+    const before = tree(t.repo.path);
+    for (const args of [["build", "--force"], ["build"], ["status"]]) {
+      const out = t.pb(args, { cwd: t.repo.path, code: 1 });
+      expect(out.stderr).toContain("is under lnkroot, which is a link");
+      expect(tree(t.repo.path)).toEqual(before);
+    }
+  });
 
   test("init rejects an output folder under a link to the repo root spelled through a link above the repo", () => {
     const t = new VendorCase();
@@ -395,6 +391,20 @@ describe("VendorTest", () => {
     writeFileSync(join(journal, "pin"), JSON.stringify(record));
     return journal;
   };
+
+  vendorTest("a sync journal whose lock is a link out of the repo is left for the user and its target is not read", (t) => {
+    const journal = plantJournal(t, "", false);
+    const outside = join(t.tmp, "outside.txt");
+    writeFileSync(outside, "a secret outside the repo\n");
+    symlinkSync(outside, join(journal, "lock"));
+    t.repo.write(".patchbook/upstream.lock", "");
+    const before = tree(t.repo.path);
+    const out = t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 });
+    expect(t.repo.read(".patchbook/upstream.lock")).not.toContain("a secret");
+    expect(tree(t.repo.path)).toEqual(before);
+    expect(out.stderr).toContain(".patchbook/sync-extra holds a sync of extra");
+    expect(out.stderr).toContain("its lock ");
+  });
 
   vendorTest("a sync journal whose old/ holds a link out of the repo is left for the user and the link does not reach the vendored copy", (t) => {
     const journal = plantJournal(t, "vendor/extra", true);

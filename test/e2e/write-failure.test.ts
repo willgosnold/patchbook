@@ -74,19 +74,7 @@ describe("RecordRollbackTest", () => {
     }
   };
 
-  forkTest("record retried after a failed change write keeps the new intent", (t) => {
-    if (process.getuid?.() === 0) return;
-    shouted(t);
-    readOnly(changeFile(t, "shout"), () => {
-      t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
-    });
-    const retry = t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path });
-    expect(retry.stdout).toBe("file     app.txt\n");
-    expect(read(changeFile(t, "shout"))).toContain("intent: New intent.");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
-
-  forkTest("record leaves the patchbook as it was when a change write fails", (t) => {
+  forkTest("record leaves the patchbook as it was when a change write fails, and a retry keeps the new intent", (t) => {
     if (process.getuid?.() === 0) return;
     shouted(t);
     const before = patchbookFingerprint(t);
@@ -94,6 +82,10 @@ describe("RecordRollbackTest", () => {
       t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
       expect(patchbookFingerprint(t)).toEqual(asReadOnly(before, "changes/shout/CHANGE.md"));
     });
+    const retry = t.pb(["record", "shout", "--intent", "New intent."], { cwd: t.fork.path });
+    expect(retry.stdout).toBe("file     app.txt\n");
+    expect(read(changeFile(t, "shout"))).toContain("intent: New intent.");
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
   forkTest("hook leaves the patchbook as it was when a change write fails and records on the retry", (t) => {

@@ -42,10 +42,6 @@ export const setOutputFolder = (t: VendorCase, to: string): void => {
   writeFileSync(config, read(config).replace(/^to = .*$/m, () => `to = ${JSON.stringify(to)}`));
 };
 
-export const spellings: [string, (t: VendorCase, to: string) => string][] = [
-  ["", (_, to) => to],
-];
-
 export const sentinelOf = (t: Case): string => join(t.tmp, "sibling", "keep.txt");
 
 export const plantSentinel = (t: Case): void => {
