@@ -430,7 +430,13 @@ function keptPlaces(book: Book): (readonly [string, string])[] {
   return places.map(([name, path]) => [name, resolve(path!)] as const);
 }
 
-function refuseIfUncontained(book: Book, { stale, changed }: Changes): void {
+function refuseIfUncontained(book: Book, changes: Changes): void {
+  const found = uncontained(book, changes);
+  if (found) throw new Fail(`${found.path} ${found.why}. Nothing was changed.`);
+}
+
+/** The first output path a build would write or delete outside the output folder, and why, or null when there is none. */
+function uncontained(book: Book, { stale, changed }: Changes): { path: string; why: string } | null {
   const root = book.outputRoot();
   const realRoot = resolve(root);
   const kept = keptPlaces(book);
@@ -448,8 +454,8 @@ function refuseIfUncontained(book: Book, { stale, changed }: Changes): void {
       const folder = parts.slice(0, i).join("/");
       if (checked.has(folder)) continue;
       const at = join(root, folder);
-      if (lexists(at) && !exists(at)) throw new Fail(`${p} is under ${folder}, which is a link to nothing. Nothing was changed.`);
-      if (exists(at) && !isDir(at)) throw new Fail(`${p} is under ${folder}, which is not a folder. Nothing was changed.`);
+      if (lexists(at) && !exists(at)) return { path: p, why: `is under ${folder}, which is a link to nothing` };
+      if (exists(at) && !isDir(at)) return { path: p, why: `is under ${folder}, which is not a folder` };
       checked.add(folder);
     }
     const top = parts.slice(0, onDisk).join("/");
@@ -457,9 +463,10 @@ function refuseIfUncontained(book: Book, { stale, changed }: Changes): void {
     const parent = join(resolved.get(top)!, ...parts.slice(onDisk, -1));
     const real = join(parent, parts.at(-1)!);
     const hit = kept.find(([, place]) => under(real, place));
-    if (hit) throw new Fail(`${p} is really inside ${hit[0]} (it goes to ${real}), so a build must not change it. Nothing was changed.`);
-    if (!under(parent, realRoot)) throw new Fail(`${p} really goes to ${real}, outside the output folder. Nothing was changed.`);
+    if (hit) return { path: p, why: `is really inside ${hit[0]} (it goes to ${real}), so a build must not change it` };
+    if (!under(parent, realRoot)) return { path: p, why: `really goes to ${real}, outside the output folder` };
   }
+  return null;
 }
 
 export type BuildLock = ReadonlyMap<string, Stamp>;
@@ -490,7 +497,8 @@ export function refuseFolderToFile(book: Book, out: ReadonlyMap<string, File>, n
   const turned = new Map<string, string[]>();
   for (const p of out.keys()) {
     const parts = p.split("/");
-    const file = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/")).find((folder) => asFile.has(folder));
+    // The output root itself has the empty key.
+    const file = ["", ...parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"))].find((folder) => asFile.has(folder));
     if (file === undefined) continue;
     if (!turned.has(file)) turned.set(file, []);
     turned.get(file)!.push(inRepo(book, p));
@@ -561,17 +569,26 @@ export async function cmdBuild(args: { force: boolean; commit: boolean; quiet?: 
   return 0;
 }
 
-/** The outputs a build would change, split into the hand-edited ones and the ones no hand edit explains, which is what a commit, merge or sync that skipped the build leaves. */
-function outputDrift(book: Book, a: Assembly): { edited: string[]; behind: string[] } {
-  if (a.problems.length) return { edited: [], behind: [] };
+/** The outputs a build would change, split into the hand-edited ones and the ones no hand edit explains, which is what a commit, merge or sync that skipped the build leaves, or else the containment problem the build refuses. */
+function outputDrift(book: Book, a: Assembly): { edited: string[]; behind: string[]; refused: Problem[] } {
+  if (a.problems.length) return { edited: [], behind: [], refused: [] };
   try {
     const current = book.seen("disk");
+    const found = uncontained(book, changesOf(current, a.out));
+    if (found) {
+      return {
+        edited: [], behind: [], refused: [{
+          problem: "invalid", file: inRepo(book, found.path),
+          detail: `${found.why}, so \`patchbook build\` refuses it. Put a real folder in place of the link or file on its path`,
+        }],
+      };
+    }
     const { stale, changed } = changesOf(current, a.out, book.tracksExecBit());
     const edited = handEdits(book, a.out, current);
     const hand = new Set(edited);
-    return { edited, behind: [...stale, ...changed].filter((p) => !hand.has(p)).sort(byCodePoint) };
+    return { edited, behind: [...stale, ...changed].filter((p) => !hand.has(p)).sort(byCodePoint), refused: [] };
   } catch (e) {
-    if (e instanceof Fail) return { edited: [], behind: [] };
+    if (e instanceof Fail) return { edited: [], behind: [], refused: [] };
     throw e;
   }
 }
@@ -632,7 +649,7 @@ export async function cmdStatus(args: { json: boolean }) {
   warnUnhooked(book);
   const a = assemble(book);
   const drift = outputDrift(book, a);
-  const problems: Problem[] = [...a.problems, ...conflictedLock(book), ...strayProblems(book), ...drift.edited.map((p): Problem => ({
+  const problems: Problem[] = [...a.problems, ...conflictedLock(book), ...strayProblems(book), ...drift.refused, ...drift.edited.map((p): Problem => ({
     problem: "unrecorded", file: inRepo(book, p),
     detail: "changed since the last build; move the edits into the patchbook with `patchbook record`, or edit its block entries directly if record skips it",
   }))];

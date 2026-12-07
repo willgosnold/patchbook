@@ -10,7 +10,7 @@ import {
 } from "./lib/fs.ts";
 import { similarity } from "./lib/match.ts";
 import { git, run, spawn } from "./lib/proc.ts";
-import { jsonText, named, object, oid, readJson, type Shape, string, versioned } from "./lib/shape.ts";
+import { count, jsonText, list, named, object, oid, readJson, type Shape, ShapeError, shown as shownValue, string, versioned } from "./lib/shape.ts";
 import { warn } from "./lib/term.ts";
 import type { Undo } from "./undo.ts";
 import { byCodePoint, decode, quote } from "./lib/text.ts";
@@ -128,6 +128,7 @@ function suggest(name: string): string {
 /** Load hooks.ts, checking each export is a hook, and what each hook returns. */
 async function loadHooks(dir: string): Promise<Hooks> {
   const path = join(dir, "hooks.ts");
+  if (lexists(path) && !exists(path)) throw new Fail(`${path} is a link to nothing. Put back the file it links to, or delete the link to run without hooks.`);
   if (!exists(path)) return {};
   const module: unknown = await import(pathToFileURL(path).href);
   const hooks: Hooks = {};
@@ -167,9 +168,16 @@ async function loadHooks(dir: string): Promise<Hooks> {
         hooks.check = (outputs) => {
           const found = call(outputs);
           if (!isIterable(found)) throw hookFail(path, "check must return a list of problems");
-          return Array.from(found, (p) => {
-            if (isProblem(p)) return p;
-            throw hookFail(path, `check returned ${quote(p)}, not a problem like { problem: "check", file, detail }`);
+          return Array.from(found, (p, i) => {
+            if (!isTable(p) || typeof p["problem"] !== "string") {
+              throw hookFail(path, `check returned ${quote(p)}, not a problem like { problem: "check", file, detail }`);
+            }
+            try {
+              return checkProblem(p, `check()[${i}]`);
+            } catch (e) {
+              if (e instanceof ShapeError) throw hookFail(path, `${e.message}.`);
+              throw e;
+            }
           });
         };
         break;
@@ -186,9 +194,45 @@ function isIterable(value: unknown): value is Iterable<unknown> {
   return typeof value === "object" && value !== null && Symbol.iterator in value;
 }
 
-/** Only the `problem` kind is checked. The rest of the fields are the hook's to get right. */
-function isProblem(value: unknown): value is Problem {
-  return isTable(value) && typeof value["problem"] === "string";
+const fraction: Shape<number> = (v, at) => {
+  if (typeof v !== "number" || !(v >= 0 && v <= 1)) throw new ShapeError(at, `must be a number from 0 to 1, not ${shownValue(v)}`);
+  return v;
+};
+
+const withDetail = { file: string, detail: string };
+/** The fields each kind of problem must have, as the `Problem` type in api.ts gives them. */
+const PROBLEM_FIELDS: Record<Problem["problem"], Record<string, Shape<unknown>>> = {
+  invalid: withDetail, gone: withDetail, stale: withDetail, conflict: withDetail, placeholder: withDetail, check: withDetail, unrecorded: withDetail,
+  leak: { file: string, terms: list(string) },
+  missing: { file: string, output: string, line: count, hash: string, terms: list(string), upstream: string },
+  orphan: {
+    file: string, hash: string, kind: string, rules: string, intent: string, upstream: string, patched: string,
+    nearest: list(object({ line: count, hash: string, similarity: fraction })),
+  },
+};
+const isTrue: Shape<true> = (v, at) => {
+  if (v !== true) throw new ShapeError(at, `must be true, not ${shownValue(v)}`);
+  return v;
+};
+
+/** Fields a problem of any kind may have: a location, an orphan's occurrence, and the mark that refuses a commit. */
+const OPTIONAL_FIELDS: Record<string, Shape<unknown>> = {
+  edit: string, change: string, output: string, line: count, hash: string,
+  occurrence: object({ nth: count, of: count, between: string }), refuse: isTrue,
+};
+
+/** A problem from a `check` hook, with the fields of its kind and any optional field it gives checked. A kind patchbook doesn't know keeps the fields the hook gave it. */
+function checkProblem(p: Table, at: string): Problem {
+  const kind = String(p["problem"]);
+  const fields = Object.hasOwn(PROBLEM_FIELDS, kind) ? PROBLEM_FIELDS[kind as Problem["problem"]] : {};
+  for (const [key, shape] of Object.entries(fields)) {
+    if (!Object.hasOwn(p, key)) throw new ShapeError(`${at}.${key}`, "is missing");
+    shape(p[key], `${at}.${key}`);
+  }
+  for (const [key, shape] of Object.entries(OPTIONAL_FIELDS)) {
+    if (Object.hasOwn(p, key) && !Object.hasOwn(fields, key)) shape(p[key], `${at}.${key}`);
+  }
+  return p as Problem;
 }
 
 /** A `[[check]]`: the output files it covers and the pattern a block mustn't match without an entry. */

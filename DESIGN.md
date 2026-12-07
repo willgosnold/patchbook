@@ -139,7 +139,7 @@ An upstream block that matches a check and has no entry is **missing**. Output t
 | `finish(out)` | After placeholders, before the checks. | Nothing. It changes `out`, a map from path to `{ data, mode }`, in place. |
 | `check(outputs)` | After the `[[check]]` patterns. | A list of `{ problem: "check", file, detail }`. |
 
-An export with any other name is an error, with a suggestion if the name is close to a hook (`blockterms` gets "did you mean `blockTerms`?"). Patchbook also checks what each hook returns, and fails with a message when it's the wrong shape.
+An export with any other name is an error, with a suggestion if the name is close to a hook (`blockterms` gets "did you mean `blockTerms`?"). Patchbook also checks what each hook returns, and fails with a message when it's the wrong shape. A problem from `check` must have the fields of its kind with the types the `Problem` type in `src/api.ts` gives them, such as a `similarity` that is a number from 0 to 1, and a message names the field, as in `check()[0].nearest[0].similarity must be a number from 0 to 1, not NaN`. A kind patchbook doesn't know keeps whatever fields the hook gives it. A `hooks.ts` that is a link to nothing is an error that names it, not a missing file.
 
 Hooks run on Bun, inside the `patchbook` binary, so running one needs no separate Bun or Node install. A hook can import built-ins and the packages the repo has in `node_modules`, and no others. Patchbook reads `hooks.ts` and no other hooks file. A `hooks.js` in `.patchbook/` is a file it doesn't know about, and `init` and `status` go on without it.
 
