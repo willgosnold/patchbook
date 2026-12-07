@@ -514,7 +514,7 @@ function hidingRule(root: string, rel: string): { source: string; line: string; 
   const tmp = mkdtempSync(join(tmpdir(), "tmp"));
   try {
     const env = { ...process.env, GIT_INDEX_FILE: join(tmp, "index") };
-    const files = (flags: string[]) => decode(run(["git", "ls-files", "-o", ...flags, "--exclude-standard", "-z", "--", rel], { cwd: root, env })).split("\0")[0];
+    const files = (flags: string[]) => decode(run(["git", "--literal-pathspecs", "ls-files", "-o", ...flags, "--exclude-standard", "-z", "--", rel], { cwd: root, env })).split("\0")[0];
     const hidden = files(["-i"]);
     if (!hidden || files([])) return null;
     // Not git(): check-ignore refuses the literal pathspec magic git() sets, and it reads hidden as a path, not a pattern.

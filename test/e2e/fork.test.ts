@@ -4323,12 +4323,13 @@ if command -v patchbook >/dev/null; then exec patchbook hook run; fi
 echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
 `;
 
-  forkTest("hook with the paths of an older patchbook is another tool's hook", (t) => {
+  forkTest("hook with the paths of an older patchbook is another tool's hook that already calls patchbook", (t) => {
     const hook = join(t.fork.path, ".git/hooks/pre-commit");
     writeFileSync(hook, bakedPathsHook(), { mode: 0o755 });
     expect(t.pb(["build"], { cwd: t.fork.path }).stderr).not.toContain("patchbook:");
     expect(read(hook)).toBe(bakedPathsHook());
-    expect(t.pb(["hook", "install"], { cwd: t.fork.path }).stderr).toContain("is another tool's hook; add `patchbook hook run`");
+    expect(t.pb(["hook", "status"], { cwd: t.fork.path }).stdout).toContain("calls patchbook: yes");
+    expect(t.pb(["hook", "install"], { cwd: t.fork.path }).stderr).not.toContain("patchbook hook run");
     expect(read(hook)).toBe(bakedPathsHook());
   });
 
@@ -4351,15 +4352,17 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.pb(["hook", "install"], { cwd: t.fork.path }).stderr).toBe("");
   });
 
-  forkTest("hook someone added lines to is left alone", (t) => {
+  forkTest("hook someone added lines to is left alone, and gets the lines to add only once it stops calling patchbook", (t) => {
     const hook = join(t.fork.path, ".git/hooks/pre-commit");
     const edited = unguardedHook + "other-tool --check || exit $?\n";
     writeFileSync(hook, edited, { mode: 0o755 });
     expect(t.pb(["build"], { cwd: t.fork.path }).stderr).not.toContain("patchbook:");
     expect(t.pb(["status", "--json"], { cwd: t.fork.path }).stderr).not.toContain("patchbook:");
     expect(read(hook)).toBe(edited);
-    expect(t.pb(["hook", "install"], { cwd: t.fork.path }).stderr).toContain("is another tool's hook; add `patchbook hook run`");
+    expect(t.pb(["hook", "install"], { cwd: t.fork.path }).stderr).not.toContain("patchbook hook run");
     expect(read(hook)).toBe(edited);
+    writeFileSync(hook, "#!/bin/sh\nother-tool --check || exit $?\n", { mode: 0o755 });
+    expect(t.pb(["hook", "install"], { cwd: t.fork.path }).stderr).toContain("is another tool's hook; add `patchbook hook run`");
   });
 
   forkTest("a core.hooksPath elsewhere gets the lines to add", (t) => {

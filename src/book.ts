@@ -1,5 +1,5 @@
 // The repo, its config and its upstreams.
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Hooks, Problem, UpstreamLock, UpstreamPin } from "./api.ts";
@@ -148,9 +148,11 @@ async function loadHooks(dir: string): Promise<Hooks> {
       case "blockTerms":
         hooks.blockTerms = (file, block, outputs) => {
           const found = call(file, block, outputs);
-          if (typeof found === "string") throw hookFail(path, "blockTerms must return an array or iterable of strings, not a string");
-          const terms = isIterable(found) ? Array.from(found) : null;
-          if (terms === null || !terms.every((t) => typeof t === "string")) throw hookFail(path, "blockTerms must return strings");
+          const refuse = (returned: string) => hookFail(path, `blockTerms must return an array or iterable of strings, not ${returned}`);
+          if (typeof found === "string") throw refuse("a string");
+          if (!isIterable(found)) throw refuse(found === null ? "null" : typeof found);
+          const terms = Array.from(found);
+          if (!terms.every((t): t is string => typeof t === "string")) throw refuse(`one holding ${quote(terms.find((t) => typeof t !== "string"))}`);
           return terms;
         };
         break;
@@ -411,6 +413,14 @@ function text(table: Table, key: string, fallback: string, what: string): string
 
 const LOCK: Shape<UpstreamLock> = versioned(1, { upstreams: named(object({ name: string, commit: oid, tree: oid })) });
 const LOCK_FIX = 'It holds {"version": 1, "upstreams": [{"name": ..., "commit": ..., "tree": ...}]}, one entry per upstream, sorted by name.';
+
+export function decodeLock(data: Uint8Array): string {
+  try {
+    return decode(data);
+  } catch {
+    throw new Fail(`${PB}/upstream.lock isn't UTF-8. ${LOCK_FIX}`);
+  }
+}
 
 export function parseLock(text: string): UpstreamPin[] {
   return readJson(text, LOCK, `${PB}/upstream.lock`, LOCK_FIX).upstreams;
@@ -681,7 +691,7 @@ export class Book {
   lock(): UpstreamPin[] {
     const path = join(this.dir, "upstream.lock");
     if (!exists(path)) return [];
-    return parseLock(readText(path))
+    return parseLock(decodeLock(readFileSync(path)))
       .filter((p) => this.upstreams.some((u) => u.name === p.name))
       .toSorted((a, b) => byCodePoint(a.name, b.name));
   }
