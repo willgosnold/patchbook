@@ -420,26 +420,33 @@ export function pinned(u: Upstream, pin: Pin): string {
   return pin.commit;
 }
 
-/** `owner` names whose tree it is in the refusal of a name that isn't UTF-8, which no file under .patchbook can hold. */
-function treeEntries(gd: string, tree: string, path: string, owner: string): { rel: string; mode: Mode; oid: string }[] {
+type TreeEntry = { rel: string; kind: string; mode: Mode; oid: string };
+
+/** Every entry of the tree, submodules included. `owner` names whose tree it is in the refusal of a name that isn't UTF-8, which no file under .patchbook can hold. */
+function treeItems(gd: string, tree: string, path: string, owner: string): TreeEntry[] {
   const args = ["ls-tree", "-r", "-z", "--full-tree", tree, ...(path ? ["--", path] : [])];
-  const entries: { rel: string; mode: Mode; oid: string }[] = [];
+  const entries: TreeEntry[] = [];
   const out = run(["git", "--literal-pathspecs", ...args], { cwd: gd });
   for (let start = 0, end = out.indexOf(0); end >= 0; start = end + 1, end = out.indexOf(0, start)) {
     const tab = out.indexOf(9, start);
-    const [mode = "", kind, oid = ""] = decode(out.subarray(start, tab)).split(" ");
-    if (kind !== "blob") continue; // submodules are not copied
+    const [mode = "", kind = "", oid = ""] = decode(out.subarray(start, tab)).split(" ");
     const name = out.subarray(tab + 1, end);
     if (!isText(name)) {
       throw new Fail(`${owner} holds ${quoteBytes(name)}, a file name that isn't UTF-8, and patchbook keeps paths in text files under ${PB}, which can't hold it. Nothing was changed.`);
     }
     const found = decode(name);
-    entries.push({ rel: path ? found.slice(path.length + 1) : found, mode: normMode(parseInt(mode, 8)), oid });
+    entries.push({ rel: path ? found.slice(path.length + 1) : found, kind, mode: normMode(parseInt(mode, 8)), oid });
   }
   return entries;
 }
 
-function readEntries(gd: string, entries: { rel: string; mode: Mode; oid: string }[]): Files {
+/** The paths of every entry in the whole tree, submodules included, which `clone` checks before git checks any of them out. */
+export const treePaths = (gd: string, tree: string, owner: string): string[] => treeItems(gd, tree, "", owner).map((e) => e.rel);
+
+// Submodules are not copied.
+const treeEntries = (gd: string, tree: string, path: string, owner: string): TreeEntry[] => treeItems(gd, tree, path, owner).filter((e) => e.kind === "blob");
+
+function readEntries(gd: string, entries: TreeEntry[]): Files {
   const blobs = readBlobs(gd, entries.map((e) => e.oid));
   return new Map(entries.map(({ rel, mode, oid }) => [rel, { data: blobs.get(oid)!, mode }]));
 }

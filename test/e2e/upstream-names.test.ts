@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { Case, Repo, TIMEOUT, sh } from "../helpers";
 import { checkedUpstream, tree, withPin } from "../e2e-fixtures.ts";
 
-/** A commit on top of `up`'s head whose tree also holds a blob at `path`, given as bytes. Only `git mktree` stores a name that
- * isn't UTF-8 on every filesystem, or a part git reads as `.git`. */
-function withBlobAt(t: Case, up: Repo, path: Buffer): void {
+/** A commit on top of `up`'s head whose tree also holds a blob, or a submodule, at `path`, given as bytes. Only `git mktree` stores
+ * a name that isn't UTF-8 on every filesystem, or a part git reads as `.git`. */
+function withBlobAt(t: Case, up: Repo, path: Buffer, submodule = false): void {
   const git = (args: string[], input: Buffer = Buffer.alloc(0)): string => {
     const r = Bun.spawnSync(["git", ...args], { cwd: up.path, env: t.env, stdin: input, stdout: "pipe", stderr: "pipe" });
     if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
@@ -20,8 +20,9 @@ function withBlobAt(t: Case, up: Repo, path: Buffer): void {
     if (slash < 0) break;
     at = slash + 1;
   }
+  const leaf = submodule ? `160000 commit ${git(["rev-parse", "HEAD"])}` : `100644 blob ${blob}`;
   const entry = (rest: Buffer[]): Buffer => rest.length === 1
-    ? Buffer.concat([Buffer.from(`100644 blob ${blob}\t`), rest[0]!])
+    ? Buffer.concat([Buffer.from(`${leaf}\t`), rest[0]!])
     : Buffer.concat([Buffer.from(`040000 tree ${git(["mktree", "-z"], Buffer.concat([entry(rest.slice(1)), Buffer.from([0])]))}\t`), rest[0]!]);
   const listed = Bun.spawnSync(["git", "ls-tree", "-z", "HEAD"], { cwd: up.path, env: t.env, stdout: "pipe" }).stdout;
   const treeId = git(["mktree", "-z"], Buffer.concat([Buffer.from(listed), entry(parts), Buffer.from([0])]));
@@ -155,6 +156,19 @@ test("upstream refuses a pin with a file name that isn't UTF-8", () => {
     writeFileSync(lock, withPin(readFileSync(lock, "utf8"), { name: "up", commit, tree: sh(["git", "rev-parse", `${commit}^{tree}`], { cwd: up.path }).stdout.trim() }));
     const refused = t.pb(["upstream", "up"], { cwd: fork, code: 1 });
     expect(refused.stderr).toStartWith(`patchbook: upstream up holds ${badShown}`);
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+test("clone still refuses a submodule that is .patchbook on macOS and Windows, and removes the folder it made", () => {
+  const t = new Case();
+  try {
+    const up = upstreamAt(t, "up");
+    withBlobAt(t, up, Buffer.from(".PATCHBOOK"), true);
+    const refused = t.pb(["clone", up.path, "fork"], { cwd: t.tmp, code: 1 });
+    expect(refused.stderr).toContain("upstream has .PATCHBOOK, which is .patchbook on macOS and Windows");
+    expect(existsSync(join(t.tmp, "fork"))).toBe(false);
   } finally {
     t.cleanup();
   }

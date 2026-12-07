@@ -17,7 +17,7 @@ import { cmdIntent, cmdRecord } from "./record.ts";
 import { checkUpstreamRemote, notThisRepo } from "./remote.ts";
 import { cmdConfig } from "./settings.ts";
 import { cmdSkill, folderFail, installSkill, recordSkill, SCHEDULE, leftBehindSkill } from "./skill.ts";
-import { absoluteRemote, defaultName, cmdUpstream, type Upstream, upstreamFolder } from "./store.ts";
+import { absoluteRemote, defaultName, cmdUpstream, treePaths, type Upstream, upstreamFolder } from "./store.ts";
 import { cmdCheck, cmdSync, release, syncUpstream } from "./sync.ts";
 import { Undo } from "./undo.ts";
 
@@ -66,11 +66,12 @@ async function cmdClone(args: { url: string; dir: string | null; branch: string 
     branch = git(["branch", "--show-current"], { cwd: dest });
     commit = git(["rev-parse", "HEAD"], { cwd: dest });
     text = configText("fork", upstreamToml(name, args.url, "", branch, ""));
-    const paths = (await Book.fromText(dest, text)).upstreams[0]!.paths(commit);
+    await Book.fromText(dest, text);
+    const paths = treePaths(dest, commit, `upstream ${name}`);
     refuseClimbingPaths(name, paths);
     refuseBuiltGit(name, paths);
     refuseFoldedUpstream(paths);
-    git(["reset", "--quiet", "--hard", "HEAD"], { cwd: dest });
+    git(["checkout", "--quiet", "--force", "HEAD", "--"], { cwd: dest });
   } catch (e) {
     if (made) rmSync(dest, { recursive: true, force: true });
     throw e;
