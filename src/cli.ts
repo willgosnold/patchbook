@@ -55,8 +55,7 @@ async function cmdClone(args: { url: string; dir: string | null; branch: string 
   refuseCredentials(args.url);
   const dest = resolve(args.dir || basename(args.url.replace(/\/+$/, "")).replace(/\.git$/, ""));
   if (exists(dest)) throw new Fail(`${dest} already exists`);
-  let made: string | null = lexists(dest) ? null : dest;
-  while (made && !lexists(dirname(made))) made = dirname(made);
+  const made = !lexists(dest); // a dangling link there is the user's, and git refuses it
   const name = defaultName(args.url, "");
   let branch: string;
   let commit: string;
@@ -73,7 +72,7 @@ async function cmdClone(args: { url: string; dir: string | null; branch: string 
     refuseFoldedUpstream(paths);
     git(["reset", "--quiet", "--hard", "HEAD"], { cwd: dest });
   } catch (e) {
-    if (made) rmSync(made, { recursive: true, force: true });
+    if (made) rmSync(dest, { recursive: true, force: true });
     throw e;
   }
   const inherited = lexists(join(dest, PB));

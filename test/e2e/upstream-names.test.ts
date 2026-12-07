@@ -41,7 +41,7 @@ const upstreamAt = (t: Case, name: string): Repo => {
 };
 
 for (const { kind, path, shown } of KINDS) {
-  test(`clone refuses an upstream with ${kind}, and removes only the folders it made`, () => {
+  test(`clone refuses an upstream with ${kind}, and removes only the folder it made`, () => {
     const t = new Case();
     try {
       const up = upstreamAt(t, "up");
@@ -53,9 +53,10 @@ for (const { kind, path, shown } of KINDS) {
       expect(existsSync(join(t.tmp, "fork"))).toBe(false);
 
       mkdirSync(join(t.tmp, "kept"));
-      t.pb(["clone", up.path, "kept/made/fork"], { cwd: t.tmp, code: 1 });
-      expect(existsSync(join(t.tmp, "kept"))).toBe(true);
-      expect(existsSync(join(t.tmp, "kept/made"))).toBe(false);
+      writeFileSync(join(t.tmp, "kept/mine.txt"), "mine\n");
+      const nested = t.pb(["clone", up.path, "kept/fork"], { cwd: t.tmp, code: 1 });
+      expect(nested.stderr).toStartWith(`patchbook: upstream up holds ${shown}`);
+      expect(tree(join(t.tmp, "kept"))).toEqual({ "mine.txt": "mine\n" });
     } finally {
       t.cleanup();
     }
