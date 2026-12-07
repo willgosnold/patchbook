@@ -424,7 +424,14 @@ describe("VendorTest", () => {
 
   for (const [what, target] of [
     ["climbs out of the repo", "../../../outside"],
+    ["climbs out through an in-repo link beside it", "sub/../outside"],
+    ["goes out through a link the repo holds", "../../escape/x"],
+    ["goes through a repo link to nothing", "../../dang"],
+    ["goes through another of its links", "sub/escape"],
+    ["points at another of its links", "sub"],
     ["goes through a repo link into the vendored copy", "../../door/sub/escape"],
+    ["goes through a repo link to the folder above the copy", "../../up/extra/sub/escape"],
+    ["goes through a repo link to the repo root", "../../top/vendor/extra/sub/escape"],
     ["goes into .patchbook, where recovery puts back saved links", "../../.patchbook/changes/x"],
     ["leads into .git", "../../.GIT/hooks"],
   ] as const) {
@@ -446,6 +453,55 @@ describe("VendorTest", () => {
       expect(out.stderr).toContain("its old/leak is a link to");
     });
   }
+
+  vendorTest("a torn sync journal whose from is not the pin its own lock saved does not vouch for a link out of the repo", (t) => {
+    const outside = join(t.tmp, "outside");
+    mkdirSync(outside);
+    const extra = new Repo(join(t.tmp, "extra"));
+    extra.write("a.md", "a\n");
+    symlinkSync(outside, join(extra.path, "far"));
+    extra.commit("v1");
+    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
+    const shipped = lockPin(t.repo.read(".patchbook/upstream.lock"), "extra");
+    unlinkSync(join(extra.path, "far"));
+    extra.commit("v2");
+    t.pb(["sync", "extra"], { cwd: t.repo.path });
+    const journal = join(t.repo.path, ".patchbook/sync-extra");
+    mkdirSync(join(journal, "old"), { recursive: true });
+    writeFileSync(join(journal, "lock"), t.repo.read(".patchbook/upstream.lock"));
+    writeFileSync(join(t.repo.path, ".patchbook/upstream.lock"), "torn");
+    writeFileSync(join(journal, "pin"), JSON.stringify({ from: `${shipped.commit} ${shipped.tree}`, to: "", rewrite: true, added: "", vendor: "vendor/extra", copy: true, made: "" }));
+    writeFileSync(join(journal, "old/a.md"), "a\n");
+    symlinkSync(outside, join(journal, "old/far"));
+    const before = tree(t.repo.path);
+    const out = t.pb(["sync", "extra"], { cwd: t.repo.path, code: 1 });
+    expect(tree(t.repo.path)).toEqual(before);
+    expect(out.stderr).toContain("its old/far is a link to");
+  });
+
+
+  vendorTest("a sync journal killed after it wrote the new pin is dropped, though its old/ holds upstream's link out of the repo", (t) => {
+    const outside = join(t.tmp, "outside");
+    mkdirSync(outside);
+    const extra = new Repo(join(t.tmp, "extra"));
+    extra.write("a.md", "a\n");
+    symlinkSync(outside, join(extra.path, "far"));
+    extra.commit("v1");
+    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.repo.path });
+    const from = lockPin(t.repo.read(".patchbook/upstream.lock"), "extra");
+    extra.write("a.md", "b\n");
+    extra.commit("v2");
+    t.pb(["sync", "extra"], { cwd: t.repo.path });
+    const to = lockPin(t.repo.read(".patchbook/upstream.lock"), "extra");
+    const journal = join(t.repo.path, ".patchbook/sync-extra");
+    mkdirSync(join(journal, "old"), { recursive: true });
+    writeFileSync(join(journal, "pin"), JSON.stringify({ from: `${from.commit} ${from.tree}`, to: `${to.commit} ${to.tree}`, rewrite: false, added: "", vendor: "vendor/extra", copy: true, made: "" }));
+    writeFileSync(join(journal, "old/a.md"), "a\n");
+    symlinkSync(outside, join(journal, "old/far"));
+    t.pb(["sync", "extra"], { cwd: t.repo.path });
+    expect(existsSync(journal)).toBe(false);
+    expect(t.repo.read("vendor/extra/a.md")).toBe("b\n");
+  });
 
   vendorTest("a sync recovers a journal whose old/ holds upstream's links, an out-of-repo one included, and an in-repo link of the user's", (t) => {
     const outside = join(t.tmp, "outside");
