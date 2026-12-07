@@ -68,6 +68,8 @@ export type Assembly = {
   staged: Map<string, Source>;
   /** Upstream's files at the pins. */
   upstream: Map<string, File>;
+  /** The upstream file under each `file` edit on a copy or move destination, by its staged path. */
+  upstreamOf: Map<string, string>;
   /** What `src` builds at output path `at` before the finish hook runs. The problems it finds are dropped. */
   build(src: Source, at: string): File;
 };
@@ -125,6 +127,7 @@ export function applyStructure(
 ): { tree: Map<string, Source>; applied: number; upstreamOf: Map<string, string>; unread: Set<string> } {
   const tree = new Map<string, Source>(Array.from(upstream.keys(), (p) => [p, { kind: "up", path: p }]));
   const upstreamOf = new Map<string, string>();
+  const viaCopy = new Map<string, string>();
   const placed: [string, string][] = [];
   let applied = 0;
   for (const c of changes) {
@@ -135,11 +138,14 @@ export function applyStructure(
           continue;
         }
         const src = tree.get(e.path);
-        if (src?.kind !== "up") continue;
-        upstreamOf.set(e.path, src.path);
+        const from = src?.kind === "up" ? src.path : src && viaCopy.get(sourceKey(src));
+        if (from === undefined) continue;
+        upstreamOf.set(e.path, from);
         if (c.read("ours", e.path) === null) continue;
-        tree.set(e.path, { kind: "ours", change: c.name, path: e.path });
-        placed.push([`${c.name}\0${e.path}`, `ours\0${c.name}\0${e.path}`]);
+        const ours: Source = { kind: "ours", change: c.name, path: e.path };
+        tree.set(e.path, ours);
+        viaCopy.set(sourceKey(ours), from);
+        placed.push([`${c.name}\0${e.path}`, sourceKey(ours)]);
         continue;
       }
       const where: InEdit = { file: `changes/${c.name}`, edit: editText(e) };
@@ -359,7 +365,7 @@ export function assemble(book: Book): Assembly {
     }
   }
   const build = (src: Source, at: string) => buildAt(src, at, { problems: [], used: new Map(), unmatched: new Map(), applied: new Set() });
-  return { out, sources: selected, problems, dropped, applied, staged, upstream, build };
+  return { out, sources: selected, problems, dropped, applied, staged, upstream, upstreamOf, build };
 }
 
 // Build

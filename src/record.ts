@@ -194,6 +194,8 @@ export type Snapshot = {
   out: ReadonlyMap<string, File>;
   sources: ReadonlyMap<string, Source>;
   upstream: ReadonlyMap<string, File>;
+  /** The upstream file under each `file` edit on a copy or move destination, by its staged path. */
+  upstreamOf: ReadonlyMap<string, string>;
   current: ReadonlyMap<string, Seen>;
   changes: ReadonlyMap<string, Change>;
   owners: ReadonlyMap<string, Change>;
@@ -211,14 +213,15 @@ export type Snapshot = {
 
 /** A new output that builds as a copy of a staged file is recorded as that copy. A new output that a deleted output's upstream file
  * builds, as is or with a content edit that keeps at least half its lines, is recorded as a move of that file plus the edit. So is a new
- * output that a deleted copy with its own file edit builds, so the renamed copy keeps following upstream. */
+ * output that a deleted copy with its own file edit builds, so the renamed copy keeps following upstream. An edit to an output that a copy
+ * of an edited copy builds is a file edit on that output, so it keeps following upstream with its own edit. */
 export function classify(s: Snapshot, paths: readonly string[]): Edited[] {
   return follow(s, each(s, paths));
 }
 
 function each(s: Snapshot, paths: readonly string[]): Edited[] {
   const edited = new Set(paths);
-  const isDestination = (p: string, src: Source) => src.kind === "up" && src.path !== s.prefix + p;
+  const isDestination = (p: string, src: Source) => upstreamUnder(s, src) !== undefined && src.path !== s.prefix + p;
   return paths.map((path) => {
     const now = s.current.get(path);
     const built = s.out.get(path);
@@ -228,16 +231,23 @@ function each(s: Snapshot, paths: readonly string[]): Edited[] {
     const others = outputs.filter((p) => p !== path && s.current.has(p));
     const staged = s.prefix + path;
     if (isDestination(path, src)) {
-      if (!others.length) return classifyOne(s, path);
+      if (!others.length && (src.kind === "up" || outputs.length === 1)) return classifyOne(s, path);
       const nothingReadsEntries = outputs.every((p) => edited.has(p) && (isDestination(p, src) || !s.current.has(p)));
-      const entries = s.blocks.has(src.path) && nothingReadsEntries ? s.entriesAt(src.path) : null;
-      return { kind: "file-edit", path, rel: staged, now, built, to: { kind: "recorded", base: s.upstream.get(src.path)! }, entries };
+      const entries = src.kind === "up" && s.blocks.has(src.path) && nothingReadsEntries ? s.entriesAt(src.path) : null;
+      return { kind: "file-edit", path, rel: staged, now, built, to: { kind: "recorded", base: s.upstream.get(upstreamUnder(s, src)!)! }, entries };
     }
     const editedDestination = (p: string) => edited.has(p) && isDestination(p, src);
     if (others.every(editedDestination)) return classifyOne(s, path);
     return { kind: "replace", path, staged, now, built: built.mode, up: s.upstream.get(staged) };
   });
 }
+
+const editedCopy = (s: Snapshot, src: Source): boolean =>
+  src.kind === "ours" && s.changes.get(src.change)!.edits.some((e) => e.kind === "file" && e.path === src.path);
+
+/** The upstream file a source builds from: its own, or the one under an edited copy. */
+const upstreamUnder = (s: Snapshot, src: Source): string | undefined =>
+  src.kind === "up" ? src.path : editedCopy(s, src) ? s.upstreamOf.get(src.path) : undefined;
 
 const builtFrom = (s: Snapshot, src: Source): string[] =>
   Array.from(s.sources).flatMap(([p, o]) => (s.out.has(p) && unitKey(o) === unitKey(src) ? [p] : []));
@@ -330,10 +340,9 @@ function leads(s: Snapshot, edits: readonly Edited[]): Lead[] {
   const editedUnits = touched(s, edits);
   const buildsAsUpstream = (rel: string) => !s.owners.has(rel) && !s.blocks.has(rel);
   const adds = edits.filter((e): e is Edited<"add"> => e.kind === "add");
-  const editedCopy = (src: Source) => src.kind === "ours" && s.changes.get(src.change)!.edits.some((e) => e.kind === "file" && e.path === src.path);
   const gone = edits.filter((e): e is Gone => {
     const src = e.kind === "delete-upstream" || (e.kind === "unreplace" && e.drops === "file") ? s.sources.get(e.path) : undefined;
-    return src !== undefined && (src.kind === "up" || editedCopy(src)) && editedUnits.get(unitKey(src)) === 1;
+    return src !== undefined && (src.kind === "up" || editedCopy(s, src)) && editedUnits.get(unitKey(src)) === 1;
   });
   const sharers = sharingTwoWordLines(s, gone);
   const moves = adds.flatMap((add) => {
@@ -345,14 +354,14 @@ function leads(s: Snapshot, edits: readonly Edited[]): Lead[] {
       if (sized && sameFile(add.now, s.build(src, add.path), add.now.chosen)) return [{ ...lead, rest: null, rank: [EXACT_MOVE, sharedTail(d.staged, add.staged)] }];
       const share = near.has(d) ? kept(s.out.get(d.path)!.data, add.now.data) : 0;
       if (share < 0.5) return [];
-      const r = rest(s, add, src, "move");
+      const r = rest(s, add, src, d.path);
       return r === null || r === "unclean" ? [] : [{ ...lead, rest: r, rank: [share, sharedTail(d.staged, add.staged)] }];
     });
   });
   const copies = adds.flatMap((add) => Array.from(s.staged).flatMap(([from, src]): Lead[] => {
     if (src.kind !== "up" || editedUnits.has(unitKey(src))) return [];
     if (buildsAsUpstream(src.path) && s.upstream.get(src.path)!.data.length !== add.now.data.length) return [];
-    if (rest(s, add, src, "copy") !== null) return [];
+    if (rest(s, add, src, null) !== null) return [];
     return [{ add, kind: "copy", from, rel: src.path, takes: null, rest: null, rank: [EXACT_COPY, sharedTail(from, add.staged)] }];
   }));
   return [...moves, ...copies];
@@ -367,14 +376,18 @@ function touched(s: Snapshot, edits: readonly Edited[]): Map<string, number> {
   return units;
 }
 
-/** The content edit a new output needs on top of what `src` builds there: null when it builds as is, "unclean" when the
- * difference can't be recorded as a file or paragraph edit. A copy takes no edit: one to its source would change the output it
- * copies too. */
-function rest(s: Snapshot, add: Edited<"add">, src: Source, kind: Follow["kind"]): Edited | null | "unclean" {
+/** The content edit a new output needs on top of what `src` builds there, once moved from output `from`, or copied when `from` is null:
+ * null when it builds as is, "unclean" when the difference can't be recorded as a file or paragraph edit. A copy takes no edit: one to
+ * its source would change the output it copies too. */
+function rest(s: Snapshot, add: Edited<"add">, src: Source, from: string | null): Edited | null | "unclean" {
   const built = s.build(src, add.path);
   if (sameFile(add.now, built, add.now.chosen)) return null;
-  if (kind === "copy") return "unclean";
-  const moved: Snapshot = { ...s, out: new Map(s.out).set(add.path, built), sources: new Map(s.sources).set(add.path, src) };
+  if (from === null) return "unclean";
+  const out = new Map(s.out);
+  const sources = new Map(s.sources);
+  out.delete(from);
+  sources.delete(from);
+  const moved: Snapshot = { ...s, out: out.set(add.path, built), sources: sources.set(add.path, src) };
   const e = each(moved, [add.path])[0]!;
   return e.kind === "file-edit" || (e.kind === "paragraph-edit" && e.modeNotRecorded === null) ? e : "unclean";
 }
@@ -470,7 +483,7 @@ function snapshot(book: Book, a: Assembly, current: ReadonlyMap<string, Seen>, c
   for (const c of changes.values()) for (const e of c.edits) if (e.kind === "file") owners.set(e.path, c);
   const rules = new Rules(book, new Set(a.sources.keys()));
   return {
-    out: a.out, sources: a.sources, upstream: a.upstream, current, changes, owners,
+    out: a.out, sources: a.sources, upstream: a.upstream, upstreamOf: a.upstreamOf, current, changes, owners,
     blocks: new Set(blockFiles(book)),
     entriesAt: (rel) => entriesPath(book, rel),
     prefix: book.layout.kind === "folder" && book.layout.from ? book.layout.from + "/" : "",

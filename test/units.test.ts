@@ -1909,6 +1909,7 @@ describe("classify", () => {
     current: seen(pick(2)),
     sources: new Map(cases.flatMap(([p, , , s]) => (s ? [[p, s] as const] : []))),
     upstream: new Map(cases.flatMap(([, , , s]) => (s?.kind === "up" ? [[s.path, f("upstream")] as const] : []))),
+    upstreamOf: new Map(),
     changes: new Map([added, replaced, edited, moved, templated, owner, ownerTpl, goish].map((c) => [c.name, c])),
     owners: new Map([["skills/owned.md", owner], ["skills/owned-tpl.md", ownerTpl]]),
     blocks: new Set(["skills/dropped.md", "skills/gone-para.md", "skills/para.md", "skills/para-new.md", "skills/unplanned.md"]),
