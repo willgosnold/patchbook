@@ -9,7 +9,7 @@ import { cmdShow } from "./changes.ts";
 import { cmdHook, commitAdvice, installHook, installHookOrWarn, keepGitHook } from "./githook.ts";
 import { arg, command, flag, option, parseArgv, type Program } from "./lib/args.ts";
 import { Fail } from "./lib/fail.ts";
-import { exists, isSymlink, lexists, readText, resolve, writeText } from "./lib/fs.ts";
+import { exists, isDir, isSymlink, lexists, readText, resolve, writeText } from "./lib/fs.ts";
 import { git, refuseCredentials, spawn } from "./lib/proc.ts";
 import { endQuietlyOnClosedPipe, printOnSuccess, say, warn } from "./lib/term.ts";
 import { quoteToml } from "./lib/toml.ts";
@@ -56,13 +56,17 @@ async function cmdClone(args: { url: string; dir: string | null; branch: string 
   const dest = resolve(args.dir || basename(args.url.replace(/\/+$/, "")).replace(/\.git$/, ""));
   if (exists(dest)) throw new Fail(`${dest} already exists`);
   const made = !lexists(dest); // a dangling link there is the user's, and git refuses it
+  let top = dest; // git makes the missing folders above dest too, so a failed clone removes from the outermost one
+  while (!lexists(dirname(top))) top = dirname(top);
+  const base = dirname(top);
+  if (!isDir(base)) throw new Fail(`${base} isn't a folder, so clone can't make ${dest} in it. Choose another destination.`);
   const name = defaultName(args.url, "");
   let branch: string;
   let commit: string;
   let text: string;
   try {
     const clone = ["clone", "--quiet", "--no-checkout", "--origin", "upstream", ...(args.branch ? ["--branch", args.branch] : [])];
-    git([...clone, "--end-of-options", args.url, dest], { cwd: dirname(dest) });
+    git([...clone, "--end-of-options", args.url, dest], { cwd: base });
     branch = git(["branch", "--show-current"], { cwd: dest });
     commit = git(["rev-parse", "HEAD"], { cwd: dest });
     text = configText("fork", upstreamToml(name, args.url, "", branch, ""));
@@ -73,7 +77,7 @@ async function cmdClone(args: { url: string; dir: string | null; branch: string 
     refuseFoldedUpstream(paths);
     git(["checkout", "--quiet", "--force", "HEAD", "--"], { cwd: dest });
   } catch (e) {
-    if (made) rmSync(dest, { recursive: true, force: true });
+    if (made) rmSync(top, { recursive: true, force: true });
     throw e;
   }
   const inherited = lexists(join(dest, PB));

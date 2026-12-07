@@ -47,6 +47,10 @@ An upstream file whose name isn't UTF-8 crashed `clone`, `init`, `track`, `check
 
 `clone` checks the upstream's tree before checkout, so a path git reads as `.git` gets patchbook's own refusal instead of git's `invalid path` error. A refused `clone` no longer leaves a half-made folder behind (#96).
 
+### `clone` makes the folders above its destination
+
+`patchbook clone <url> new/folder/fork`, where `new/folder` didn't exist, crashed with `ENOENT: posix_spawn 'git'`, which blamed git for a missing folder. Now `clone` makes the missing folders, as `git clone` does. If the clone then fails, it removes the folders it made and leaves alone those that were there before. A destination under a file is refused with the file named, where it used to crash with `ENOTDIR` (#431).
+
 ### Every name Windows or a Mac reads as `.patchbook` is refused
 
 Patchbook now refuses every name that Windows or macOS opens as `.patchbook`, wherever it already refused `.patchbook` itself. That covers names with code points that HFS+ ignores, the short names `PATCHB~1` to `PATCHB~4`, and vendor folders with a trailing dot or space or a stream suffix such as `.patchbook:x`. Before, such a vendored copy or change edit could land inside the patchbook's own folder on those systems (#386, #166).
