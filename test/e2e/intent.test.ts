@@ -299,6 +299,16 @@ describe("IntentWithoutAModelTest", () => {
       expect(t.pb(["config", "intent.timeout"], { cwd: t.fork.path, code: 1 }).stderr).toContain('intent.timeout is a positive number of seconds, not "soon"');
     });
 
+    forkTest("a plain bad timeout, with no --, is refused", (t) => {
+      for (const bad of ["abc", "0"]) {
+        expect(t.pb(["config", "intent.timeout", bad], { cwd: t.fork.path, code: 1 }).stderr).toContain(`intent.timeout is a positive number of seconds, not "${bad}"`);
+      }
+    });
+
+    forkTest("a bare negative timeout is an unknown option", (t) => {
+      expect(t.pb(["config", "intent.timeout", "-3"], { cwd: t.fork.path, code: 2 }).stderr).toContain('patchbook config: unknown option "-3"');
+    });
+
     forkTest("a timeout that is not a whole number of milliseconds still calls the model", (t) => {
       t.env["PATCHBOOK_INTENT_TIMEOUT"] = "2.01";
       t.fork.write("extra.txt", "ours\n");
