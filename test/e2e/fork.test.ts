@@ -5859,6 +5859,69 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
+  const copiedEditedCopy = (t: ForkCase): void => {
+    editedCopy(t);
+    handChange(t, "again", "Copy the copy.", ["copy app2.txt -> app4.txt"]);
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("copy the copy");
+    t.fork.write("app4.txt", t.fork.read("app4.txt").replace("four", "FOUR"));
+  };
+
+  forkTest("an edit to a copy of an edited copy records its own file edit, and both copies keep following upstream", (t) => {
+    copiedEditedCopy(t);
+    expect(t.pb(["record", "editd", "--intent", "Shout four in the second copy."], { cwd: t.fork.path }).stdout).toBe("file     app4.txt\n");
+    expect(changeText(t, "editd")).toBe("# editd\n\nintent: Shout four in the second copy.\n\nedits:\n- file app4.txt\n");
+    expect(changeText(t, "copyedit")).toBe("# copyedit\n\nintent: Shout six in the copy.\n\nedits:\n- file app2.txt\n");
+    expect(read(join(t.fork.path, ".patchbook/changes/editd/base/app4.txt.pb"))).toBe(t.up.read("app.txt"));
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("editd");
+    upstreamApp(t, "one", "ONE");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("2 of ours merged cleanly, 0 conflicts, 0 gone.");
+    t.pb(["build"], { cwd: t.fork.path });
+    const up = t.up.read("app.txt");
+    expect([t.fork.read("app.txt"), t.fork.read("app2.txt"), t.fork.read("app4.txt")])
+      .toEqual([up, up.replace("six", "SIX"), up.replace("six", "SIX").replace("four", "FOUR")]);
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+  });
+
+  forkTest("an edit to a copy of an edited copy deleted in the same commit records its own file edit, which keeps following upstream", (t) => {
+    copiedEditedCopy(t);
+    t.fork.rm("app2.txt");
+    expect(t.pb(["record", "editd", "--intent", "Drop the first copy and shout four in the second."], { cwd: t.fork.path }).stdout)
+      .toBe("delete   app2.txt\nfile     app4.txt\n");
+    expect(changeText(t, "editd")).toBe("# editd\n\nintent: Drop the first copy and shout four in the second.\n\nedits:\n- delete app2.txt\n- file app4.txt\n");
+    expect(changeText(t, "copyedit")).toBe("# copyedit\n\nintent: Shout six in the copy.\n\nedits:\n- file app2.txt\n");
+    expect(read(join(t.fork.path, ".patchbook/changes/copyedit/ours/app2.txt.pb"))).toBe(t.up.read("app.txt").replace("six", "SIX"));
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("editd");
+    upstreamApp(t, "one", "ONE");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("1 of ours merged cleanly, 0 conflicts, 0 gone.");
+    t.pb(["build"], { cwd: t.fork.path });
+    const up = t.up.read("app.txt");
+    expect([t.fork.read("app.txt"), t.fork.read("app4.txt")]).toEqual([up, up.replace("six", "SIX").replace("four", "FOUR")]);
+    expect(existsSync(join(t.fork.path, "app2.txt"))).toBe(false);
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+  });
+
+  forkTest("an edit to a hand-written move of an edited copy updates the copy's file edit", (t) => {
+    editedCopy(t);
+    handChange(t, "again", "Move the copy.", ["move app2.txt -> app4.txt"]);
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("move the copy");
+    t.fork.write("app4.txt", t.fork.read("app4.txt").replace("four", "FOUR"));
+    expect(t.pb(["record", "again", "--intent", "Move the copy."], { cwd: t.fork.path }).stdout).toStartWith("file     app4.txt (in copyedit)\n");
+    expect(changeText(t, "again")).toBe("# again\n\nintent: Move the copy.\n\nedits:\n- move app2.txt -> app4.txt\n");
+    t.pb(["build"], { cwd: t.fork.path });
+    t.fork.commit("edit the moved copy");
+    upstreamApp(t, "one", "ONE");
+    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("1 of ours merged cleanly, 0 conflicts, 0 gone.");
+    t.pb(["build"], { cwd: t.fork.path });
+    expect(t.fork.read("app4.txt")).toBe(t.up.read("app.txt").replace("six", "SIX").replace("four", "FOUR"));
+    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
+  });
+
   forkTest("an edited copy of another upstream's file follows that upstream through a hooked commit and a sync of both", (t) => {
     const NOTES = "one\ntwo\nthree\nfour\nfive\n";
     const lib = new Repo(join(t.tmp, "lib"));
