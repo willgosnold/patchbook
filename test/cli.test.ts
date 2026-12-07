@@ -369,6 +369,7 @@ const VALUES: [argv: string[], values: Record<string, unknown>][] = [
   [["scaffold", "a", "--", "b", "c"], { file: ["a", "b", "c"] }],
   [["build", "--commit", "--force"], { force: true, commit: true }],
   [["config", "--unset", "intent.provider"], { name: "intent.provider", value: null, unset: true, project: false }],
+  [["record", ""], { change: "", intent: null }],
   [["config", "start.agents", ""], { name: "start.agents", value: "", unset: false, project: false }],
   [["init", "--upstream", "r", "--output-from", "", "--output-to", "out"], { upstream: "r", outputFrom: "", outputTo: "out" }],
   [["init", "--output-to", "out", "--upstream", "r", "--output-from", "s"], { upstream: "r", outputFrom: "s", outputTo: "out" }],

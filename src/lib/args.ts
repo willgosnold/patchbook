@@ -7,7 +7,7 @@ const quote = (word: string): string => quoteText(shownArgument(word));
 /** One positional argument. The kind alone decides the type `run` receives for it. */
 export type ArgSpec =
   | { readonly kind: "one"; readonly help: string }
-  | { readonly kind: "optional"; readonly help: string }
+  | { readonly kind: "optional"; readonly help: string; readonly empty?: true }
   | { readonly kind: "rest"; readonly help: string }
   | { readonly kind: "choice"; readonly choices: Readonly<Record<string, string>> };
 
@@ -36,8 +36,10 @@ export type Values<A extends Record<string, ArgSpec>, O extends Record<string, O
 export function arg(help: string): { readonly kind: "one"; readonly help: string } {
   return { kind: "one", help };
 }
-/** An argument that may be left off; `run` gets null. Optional arguments come after required ones. */
-arg.optional = (help: string): { readonly kind: "optional"; readonly help: string } => ({ kind: "optional", help });
+/** An argument that may be left off; `run` gets null. Optional arguments come after required ones.
+ * An empty word is refused unless `empty` is true, for a value where "" means something. */
+arg.optional = (help: string, allow: { empty?: true } = {}): { readonly kind: "optional"; readonly help: string; readonly empty?: true } =>
+  ({ kind: "optional", help, ...allow });
 /** Every remaining argument, possibly none. Only the last argument can be one. */
 arg.rest = (help: string): { readonly kind: "rest"; readonly help: string } => ({ kind: "rest", help });
 /** One word out of a fixed set, each with its own help line. `run` gets the word as a string union. */
@@ -71,6 +73,8 @@ export interface Command {
   readonly options: readonly (OptionSpec & { readonly key: string; readonly flag: `--${string}` })[];
   /** Groups of argument and option keys. A command line gives at most one key of each group. */
   readonly exclusive: readonly (readonly string[])[];
+  /** Pairs of keys: a command line that gives the first must give the second. */
+  readonly requires: readonly (readonly [string, string])[];
   readonly run: Run<Readonly<Record<string, Raw>>>;
 }
 
@@ -88,6 +92,7 @@ export function command<const A extends Record<string, ArgSpec> = {}, const O ex
   args?: A;
   options?: O;
   exclusive?: readonly (readonly NoInfer<(keyof A | keyof O) & string>[])[];
+  requires?: readonly (readonly [NoInfer<(keyof A | keyof O) & string>, NoInfer<(keyof A | keyof O) & string>])[];
   run: Run<Values<A, O>>;
 }): Command {
   const args = Object.entries(c.args ?? {}).map(([key, spec]) => ({ ...spec, key }));
@@ -109,7 +114,7 @@ export function command<const A extends Record<string, ArgSpec> = {}, const O ex
   });
   const exclusive = c.exclusive ?? [];
   for (const group of exclusive) if (group.length < 2) throw new Error(`${c.summary}: an exclusive group needs two keys, not ${JSON.stringify(group)}`);
-  return { summary: c.summary, about: c.about ?? [], args, options, exclusive, run: c.run as Run<Readonly<Record<string, Raw>>> };
+  return { summary: c.summary, about: c.about ?? [], args, options, exclusive, requires: c.requires ?? [], run: c.run as Run<Readonly<Record<string, Raw>>> };
 }
 
 export interface Program {
@@ -137,9 +142,11 @@ export type Problem =
   | { readonly kind: "missing-value"; readonly flag: string; readonly next: string | null }
   | { readonly kind: "value-for-flag"; readonly flag: string; readonly value: string }
   | { readonly kind: "extra-argument"; readonly value: string }
+  | { readonly kind: "empty"; readonly what: string }
   | { readonly kind: "not-a-choice"; readonly choices: readonly string[]; readonly value: string }
   | { readonly kind: "repeated-option"; readonly flag: string }
-  | { readonly kind: "conflict"; readonly given: string; readonly with: string };
+  | { readonly kind: "conflict"; readonly given: string; readonly with: string }
+  | { readonly kind: "requires"; readonly given: string; readonly needs: string };
 
 /**
  * Read argv (without the runtime and script) into an Outcome. Never throws for user input.
@@ -160,8 +167,9 @@ export type Problem =
  * 6. Giving any option twice is refused, flags included, and so is giving a second key of an `exclusive` group.
  *    Nothing silently wins.
  * 7. Positionals fill args in order; a rest arg takes all that remain; one too many is an extra argument;
- *    a choice arg refuses a word outside its set.
+ *    an empty word is refused unless its arg allows one; a choice arg refuses a word outside its set.
  * 8. At the end: the first required arg with no value, then the first required option not given, is `missing`.
+ *    Then the first `requires` pair whose first key was given without its second is refused.
  * The first problem found, scanning left to right, is the one reported.
  */
 export function parseArgv(program: Program, argv: readonly string[]): Outcome {
@@ -225,6 +233,7 @@ function parseCommand(c: Command, argv: readonly string[]): Record<string, Raw> 
   const positional = (word: string) => {
     const spec = c.args[Math.min(taken, c.args.length - 1)];
     if (spec === undefined || (taken >= c.args.length && spec.kind !== "rest")) refuse({ kind: "extra-argument", value: word });
+    if (word === "" && spec.kind !== "choice" && !(spec.kind === "optional" && spec.empty)) refuse({ kind: "empty", what: placeholder(spec) });
     if (spec.kind === "choice" && !Object.hasOwn(spec.choices, word)) refuse({ kind: "not-a-choice", choices: Object.keys(spec.choices), value: word });
     if (!present.has(spec.key)) arrive(spec.key);
     const slot = values[spec.key];
@@ -264,6 +273,8 @@ function parseCommand(c: Command, argv: readonly string[]): Record<string, Raw> 
   if (unfilled) refuse({ kind: "missing", what: placeholder(unfilled) });
   const absent = c.options.find((o) => o.kind === "value" && o.need === "required" && !given.has(o.key));
   if (absent) refuse({ kind: "missing", what: optionCell(absent) });
+  const unmet = c.requires.find(([key, needed]) => present.has(key) && !present.has(needed));
+  if (unmet) refuse({ kind: "requires", given: shown(unmet[0]), needs: shown(unmet[1]) });
   return values;
 }
 
@@ -285,12 +296,16 @@ function describe(p: Problem): string {
       return `${p.flag} takes no value, got ${quote(p.value)}`;
     case "extra-argument":
       return `extra argument ${quote(p.value)}`;
+    case "empty":
+      return `${p.what} can't be empty`;
     case "not-a-choice":
       return `expected ${list(p.choices)}, not ${quote(p.value)}`;
     case "repeated-option":
       return `${p.flag} given twice`;
     case "conflict":
       return `${p.given} can't go with ${p.with}`;
+    case "requires":
+      return `${p.given} needs ${p.needs}`;
   }
 }
 

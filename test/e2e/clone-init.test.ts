@@ -1390,7 +1390,7 @@ test("init refuses a series that is a link", () => {
     mkdirSync(join(fork.path, ".patchbook"));
     symlinkSync(outside, join(fork.path, ".patchbook/series"));
     const out = t.pb(["init", "--upstream", up.path], { cwd: fork.path, code: 1 });
-    expect(out.stderr).toContain(".patchbook/series already exists");
+    expect(out.stderr).toContain(".patchbook holds series but no config.toml");
     expect(read(outside)).toBe("mine\n");
     expect(existsSync(join(fork.path, ".patchbook/upstream.lock"))).toBe(false);
   } finally {
@@ -1399,7 +1399,7 @@ test("init refuses a series that is a link", () => {
 }, TIMEOUT);
 
 for (const layout of ["fork", "folder"] as const) {
-  for (const name of ["upstream.lock", "retired.md"]) {
+  for (const name of ["upstream.lock", "retired.md"] as const) {
     test(`a ${layout} init refuses a ${name} that is a link`, () => {
       const t = new Case();
       try {
@@ -1413,8 +1413,8 @@ for (const layout of ["fork", "folder"] as const) {
         mkdirSync(join(fork.path, ".patchbook"));
         symlinkSync(outside, join(fork.path, ".patchbook", name));
         const out = t.pb(["init", "--upstream", up.path, ...output], { cwd: fork.path, code: 1 });
-        const refusal = { "upstream.lock": "is a link", "retired.md": "already exists" }[name];
-        expect(out.stderr).toContain(`.patchbook/${name} ${refusal}`);
+        const refusal = { "upstream.lock": ".patchbook/upstream.lock is a link", "retired.md": ".patchbook holds retired.md but no config.toml" }[name];
+        expect(out.stderr).toContain(refusal);
         expect(read(outside)).toBe("mine\n");
       } finally {
         t.cleanup();
