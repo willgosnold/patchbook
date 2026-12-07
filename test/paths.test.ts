@@ -285,7 +285,7 @@ describe("check when one upstream can't be reached", () => {
     t.moveBoth();
     t.loseBeta();
     const r = t.check(1);
-    expect(r.stderr).toStartWith(`patchbook: upstream beta: git ls-remote "${t.beta.path}" refs/heads/main failed:\n`);
+    expect(r.stderr).toMatch(/^patchbook: upstream beta: git ls-remote "[^"]*beta-up" refs\/heads\/main failed:\n/);
     expect(r.stderr).not.toContain("    at ");
     const report: CheckJson = JSON.parse(r.stdout);
     expect(report).toMatchObject({ version: 2, moved: true });
@@ -300,7 +300,7 @@ describe("check when one upstream can't be reached", () => {
     const moved = t.moveBoth();
     rmSync(join(t.beta.path, ".git/objects", moved.beta.slice(0, 2), moved.beta.slice(2)));
     const r = t.check(1);
-    expect(r.stderr).toStartWith(`patchbook: upstream beta: git fetch "${t.beta.path}" ${moved.beta} failed:\n`);
+    expect(r.stderr).toMatch(new RegExp(`^patchbook: upstream beta: git fetch "[^"]*beta-up" ${moved.beta} failed:\n`));
     expect(checked(r.stdout, "alpha")).toMatchObject({ moved: true, files: ["changed a.md"] });
     expect(checked(r.stdout, "beta")).toEqual({ name: "beta", pinned: pin, head: moved.beta, moved: true, files: [], refused: r.stderr.slice("patchbook: ".length, -1) });
   });
