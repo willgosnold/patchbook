@@ -579,36 +579,58 @@ function linkOutInOld(book: Book, u: Upstream, j: string): string | null {
   // recover drops such a journal, or refuses it, without moving old/ back.
   if ((!record.rewrite && now === record.to) || (now !== record.from && !torn)) return null;
   const commit = record.from.split(" ")[0]!;
-  const shipped: ReadonlyMap<string, File> = commit ? u.files(commit) : new Map();
+  const shipped: ReadonlyMap<string, File> = commit && (!torn || tornFrom(u, j) === record.from) ? u.files(commit) : new Map();
   const vendor = join(resolve(dirname(u.vendor)), basename(u.vendor));
   for (const rel of links) {
     const link = readDisk(join(old, rel));
     if (sameFile(shipped.get(rel), link)) continue;
     const target = decode(link.data);
-    const leads = linkLeads(resolve(book.root), vendor, join(vendor, dirname(rel)), target);
+    const leads = linkLeads(resolve(book.root), vendor, old, join(vendor, dirname(rel)), target);
     if (leads) {
-      return `its old/${rel} is a link to ${quote(target)} that upstream doesn't ship, which ${leads} from ${relative(book.root, join(u.vendor, rel))}, `
+      return `its old/${rel} is a link to ${quote(target)} that isn't upstream's, which ${leads} from ${relative(book.root, join(u.vendor, rel))}, `
         + "and recovery would move it back into the vendored copy";
     }
   }
   return null;
 }
 
+/** The pin a torn journal's saved lock held for `u`, which recovery writes back. */
+function tornFrom(u: Upstream, j: string): string | null {
+  try {
+    const pin = parseLock(readText(join(j, "lock"))).find((p) => p.name === u.name);
+    return pin ? spell(pin) : null;
+  } catch (e) {
+    if (!(e instanceof Fail)) throw e;
+    return null;
+  }
+}
+
 /**
- * Where a link in `dir` to `target` goes when it leaves `root` or reaches `.git`, or null. A `..` after a name could climb out of a link, so it
- * counts as unknown. Inside the vendored copy every link is one of `old/`'s, checked on its own; outside it, the links on disk are followed.
+ * Where a link in `dir` to `target` goes when it leaves `root` or reaches `.git`, or null. The copy on disk is about to be replaced by `old`, so a
+ * path into it can't be followed there. A path that stays in the copy counts as unknown when it passes through another of `old`'s links, and a path
+ * outside it when a link on disk takes it into the copy. Anywhere else the links on disk are followed. A `..` after a name could climb out of a
+ * link, so it counts as unknown too.
  */
-function linkLeads(root: string, vendor: string, dir: string, target: string): string | null {
+function linkLeads(root: string, vendor: string, old: string, dir: string, target: string): string | null {
   const parts = target.split("/").filter((s) => s && s !== ".");
   const name = parts.findIndex((s) => s !== "..");
   if (name !== -1 && name < parts.lastIndexOf("..")) return "may lead anywhere, since it climbs back out of a folder";
   const lands = isAbsolute(target) ? normalize(target) : join(dir, target);
-  const outsideCopy = under(relative(vendor, lands), "..");
-  const rel = relative(root, outsideCopy ? resolve(lands) : lands);
+  const inCopy = relative(vendor, lands);
+  if (!under(inCopy, "..")) {
+    const steps = inCopy.split("/").filter(Boolean);
+    for (let i = 1; i < steps.length; i++) {
+      const via = steps.slice(0, i).join("/");
+      if (isSymlink(join(old, via))) return `may lead anywhere, since it goes through old/${via}, another link`;
+    }
+    return relative(root, lands).split("/").some(segmentNamesGit) ? `leads into ${GIT}` : null;
+  }
+  const rel = relative(root, resolve(lands));
   if (under(rel, "..")) return "leads outside the repo";
-  for (let p = lands; outsideCopy && p !== dirname(p); p = dirname(p)) {
+  for (let p = lands; p !== dirname(p); p = dirname(p)) {
     // resolve() stops at a link to nothing, and a write through it makes the file it names.
     if (isSymlink(p) && !exists(p)) return `leads through ${relative(root, p)}, a link to nothing`;
+    if (isSymlink(p) && !under(relative(vendor, resolve(p)), "..")) return `may lead anywhere, since it goes through ${relative(root, p)} into the vendored copy`;
   }
   if (rel.split("/").some(segmentNamesGit)) return `leads into ${GIT}`;
   return null;
