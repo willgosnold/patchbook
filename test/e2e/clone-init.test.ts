@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { Case, Repo, TIMEOUT, type Run, crashCmd, sh, sourceOnlyDescribe } from "../helpers";
+import { Case, Repo, TIMEOUT, type Run, crashCmd, permissionTest, sh, sourceOnlyDescribe } from "../helpers";
 import { read, isSymlink, tree, checkedUpstream, lockPin, lockNames, withPin, forkOf, ForkCase, forkTest, forkTestOnCaseSensitiveFs, installManager, NOTE_STAGED, SKILL_FILE, AWKWARD, upstreamsOf, repoState, fakeSsh, startingRepo, storeRefs } from "../e2e-fixtures.ts";
 
 test("clone keeps the destination it was given", () => {
@@ -189,6 +189,80 @@ test("clone refuses an upstream with a .PATCHBOOK folder and writes nothing", ()
     t.cleanup();
   }
 }, TIMEOUT);
+
+test("clone makes the missing folders above its destination, as git clone does", () => {
+  const t = new Case();
+  try {
+    const up = new Repo(join(t.tmp, "upstream"));
+    up.write("app.txt", "one\n");
+    up.commit("start");
+    mkdirSync(join(t.tmp, "here"));
+    for (const dest of ["parent/fork", "grand/parent/fork", "../relative/parent/fork"]) {
+      t.pb(["clone", up.path, dest], { cwd: join(t.tmp, "here") });
+      const fork = resolve(t.tmp, "here", dest);
+      expect(read(join(fork, "app.txt"))).toBe("one\n");
+      expect(existsSync(join(fork, ".patchbook/config.toml"))).toBe(true);
+    }
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+test("a clone that fails removes the folders it made above its destination and keeps the rest", () => {
+  const t = new Case();
+  try {
+    const up = new Repo(join(t.tmp, "upstream"));
+    up.write("app.txt", "one\n");
+    up.write(folded, "upstream = true\n");
+    up.commit("start");
+    mkdirSync(join(t.tmp, "kept"));
+    for (const dest of ["kept/made/fork", "made/twice/fork"]) {
+      const refused = t.pb(["clone", up.path, dest], { cwd: t.tmp, code: 1 });
+      expect(refused.stderr).toContain(cantFork);
+    }
+    expect(readdirSync(join(t.tmp, "kept"))).toEqual([]);
+    expect(existsSync(join(t.tmp, "made"))).toBe(false);
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+test("clone under a file names the file and writes nothing", () => {
+  const t = new Case();
+  try {
+    const up = new Repo(join(t.tmp, "upstream"));
+    up.write("app.txt", "one\n");
+    up.commit("start");
+    writeFileSync(join(t.tmp, "notes"), "mine\n");
+    const notes = realpathSync(join(t.tmp, "notes"));
+    for (const dest of ["notes/fork", "notes/deeper/fork"]) {
+      const refused = t.pb(["clone", up.path, dest], { cwd: t.tmp, code: 1 });
+      expect(refused.stderr).toBe(`patchbook: ${notes} isn't a folder, so clone can't make ${join(notes, dest.slice("notes/".length))} in it. Choose another destination.\n`);
+    }
+    expect(read(notes)).toBe("mine\n");
+  } finally {
+    t.cleanup();
+  }
+}, TIMEOUT);
+
+permissionTest("clone under a folder it can't write to says so and writes nothing", (t) => {
+  const up = new Repo(join(t.tmp, "upstream"));
+  up.write("app.txt", "one\n");
+  up.commit("start");
+  const locked = join(t.tmp, "locked");
+  mkdirSync(locked);
+  chmodSync(locked, 0o555);
+  try {
+    for (const dest of ["locked/fork", "locked/deeper/fork"]) {
+      const refused = t.pb(["clone", up.path, dest], { cwd: t.tmp, code: 1 });
+      expect(refused.stderr).toStartWith("patchbook: git clone ");
+      expect(refused.stderr).toContain("Permission denied");
+    }
+  } finally {
+    chmodSync(locked, 0o755);
+  }
+  expect(readdirSync(locked)).toEqual([]);
+}, Case);
 
 test("init refuses an upstream with a .PATCHBOOK folder and writes nothing", () => {
   const t = new Case();
