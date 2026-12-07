@@ -9,19 +9,19 @@ The hand-written part of each release's notes. GitHub's generated notes list the
 These changes can break a script, a hook or a teammate on an older version:
 
 - `init --output-from` without `--output-to` is a usage error, and so is an empty argument such as `scaffold ""`, `sync ""` or `clone <url> ""`. Both exit 2 and used to exit 0. `record ""` and `config <name> ""` still work (#264, #265).
+- A repo whose output or vendor folder has a name that Windows or macOS opens as `.patchbook`, such as `PATCHB~1` or `.patchbook:x`, now fails `build` and `status` with `is inside .patchbook`. Rename the folder before you upgrade (#386, #166).
 - `clone`, `init` and `track` refuse two kinds of upstream URL that git accepts, because patchbook can't tell them apart from a misplaced password: an scp-style URL with an `@` in its path, such as `git@host:a@b`, and an `ssh://` URL with a `:` before an `@` in its path (#225, #250).
 - In `check` JSON, an upstream's entry can hold a new `refused` field. The JSON stays at version 2 (#211).
 - The store keeps pin refs under `refs/patchbook/pins/`, not `refs/pins/`. Refs under `refs/pins/` from older versions still protect their commits (#79).
-- A copy of an edited copy now records as a `file` line that patchbook 0.0.4 reports as `gone`. Upgrade everyone who commits to the repo together (#376).
-- Messages write format characters, such as U+202E or a zero-width joiner, as `\u` escapes in more places: a `status` problem line, a failed model's error text, the `--flag=value` hint and a quoted CHANGE.md path. A failed model's error text is now in double quotes, as in `claude failed: "…"` (#271, #269).
+- An edit to a copy of an edited copy now records as a `file` line that patchbook 0.0.4 reports as `gone`, so 0.0.4's `status` and `build` refuse it. Upgrade everyone who commits to the repo together (#376).
+- Messages write format characters, such as U+202E or a zero-width joiner, as escapes in more places. A `status` problem line, a failed model's error text and the `--flag=value` hint write them as `\u` escapes, and a quoted CHANGE.md path writes their UTF-8 bytes as `\ooo`. A failed model's error text is now in double quotes, as in `claude failed: "…"` (#271, #269).
 - In a fork, `upstream --since HEAD` and `upstream --since <branch>` read the upstream's history, so they fail when the upstream can't be reached. A branch the upstream doesn't have still resolves in the fork (#263).
-- `clone` checks the upstream's tree before checkout. It refuses a file name that isn't UTF-8, and so do `init`, `track`, `check`, `sync` and `upstream` (#215, #96).
 - A project `check` hook that returns a problem with a missing or wrongly typed field is refused, such as a `similarity` that isn't a number from 0 to 1 (#220).
-- A fetch that finds the store's `shallow.lock` held waits for it. A `shallow.lock` older than 10 minutes is refused (#61).
+- A fetch that finds the store's `shallow.lock` held now waits for it, for up to 20 minutes, instead of failing at once. A `shallow.lock` older than 10 minutes is refused as left by a git that crashed (#61).
 
 ### Passwords in a malformed upstream URL stay out of messages and `config.toml`
 
-`clone`, `init` and `track` refuse a URL that patchbook can't split into user and host the way git does when it could hold a password, such as `u:pass@host:path`, `https:/u:pass@host/x` or `http:///u:pass@host/x`. They also refuse an ssh URL with text in its port or host, such as `ssh://u@host:pass/path`. Before, git printed the password in its error, or patchbook stored the URL in `config.toml`. The error hides the password. The argument parser hides it too when it echoes a mistyped argument (#225, #250).
+`clone`, `init` and `track` refuse a URL that patchbook can't split into user and host the way git does when it could hold a password, such as `u:pass@host:path`, `https:/u:pass@host/x` or `http:///u:pass@host/x`. They also refuse an ssh URL with text in its port or host, such as `ssh://u@host:pass/path`. Before, git printed the password in its error, or patchbook stored the URL in `config.toml`. The error hides the password. The argument parser hides it too when it echoes a mistyped argument. A web URL with an `@` after `?` or `#` is still refused, and the message now names its real host (#225, #250).
 
 ### A renamed or copied edited copy keeps following upstream
 
@@ -84,14 +84,14 @@ In a fork, `check` and `sync` refuse a pin with a folder such as `.PATCHBOOK/` e
 
 ### Hook status matches what `hook install` writes
 
-`patchbook hook status` and the `status` warning no longer say a lefthook or pre-commit config calls patchbook when it only echoes or mentions the call. They use the same rule as `hook install`, which no longer tells you to add `patchbook hook run` to a hook that already runs it. A vendor folder whose name holds `*` or `[` no longer matches sibling files when patchbook looks for the `.gitignore` rule that hides it. An `upstream.lock` that isn't UTF-8 gets an error message instead of a crash (#353).
+`patchbook hook status` and the `status` warning no longer say a lefthook or pre-commit config calls patchbook when it only echoes or mentions the call. They use the same rule as `hook install`, which no longer tells you to add `patchbook hook run` to a hook that already runs it. A vendor folder whose name holds `*` or `[` no longer matches sibling files when patchbook looks for the `.gitignore` rule that hides it. An `upstream.lock` that isn't UTF-8 gets an error message instead of a crash (#353, #277, #134).
 
 ### Clearer messages
 
 - A JSON file under `.patchbook/` or a model reply that isn't valid JSON gets patchbook's own message with a line and column, as in `.patchbook/strings.json isn't JSON: line 1, column 26: "NaN" is not a JSON value.` Text that ends before an object, list or string closes is reported as possibly cut short (#221, #229).
 - `sync`, `init`, `track` and the left-out notice say `1 upstream file` and `1 conflict`. A vendored copy that differs from its pin names the files the pin lacks and says to move or delete them. For an edit, it says to make the change in the output and run `patchbook sync <name>`. The refusal for a merged upstream shows each commit subject whole, and a pin ref that can't be written is warned about once per command (#213, #204, #56).
 - `track --path` naming a file says it is a file and names the folder to pass. The hook's refusal of a `.patchbook` that is a link says how to skip the hook once. The `may be stale` note for a block entry no longer says the intent was for a change (#230, #183, #356).
-- The `blockTerms` error says what the hook returned, and the advice for removing a vendored copy says to stage `.patchbook/config.toml` (#353).
+- The `blockTerms` error says what the hook returned (#277), and the advice for removing a vendored copy says to stage `.patchbook/config.toml` (#134).
 - A command piped into a reader that stops early, such as `patchbook status | head -1`, used to print an `EPIPE` stack trace and exit 1. Now it drops the output nobody reads and exits with the command's own code (#306).
 
 ## 0.0.4
