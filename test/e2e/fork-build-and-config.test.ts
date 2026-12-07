@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { type Run, dedent, permissionTest, sh } from "../helpers";
@@ -485,7 +485,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
 
   forkTest("a config with an integer too big for Bun says so in either scope", (t) => {
     const user = join(t.tmp, "config/patchbook/config.toml");
-    const project = join(t.fork.path, ".patchbook/config.toml");
+    const project = join(realpathSync(t.fork.path), ".patchbook/config.toml");
     mkdirSync(join(t.tmp, "config/patchbook"), { recursive: true });
     const big = "[other]\nbig = 9007199254740993\n";
     writeFileSync(user, big);
