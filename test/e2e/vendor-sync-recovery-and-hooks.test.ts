@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Case, Repo, crashCmd, dedent, permissionTest, sh, words } from "../helpers";
 import { read, isSymlink, tree, storeOf, checkedUpstream, lockNames, gc, ForkCase, VendorCase, vendorTest } from "../e2e-fixtures.ts";
@@ -375,7 +375,7 @@ describe("VendorTest", () => {
   });
 
   vendorTest("a blockTerms hook that returns a string is refused, not read as its characters", (t) => {
-    const hooks = join(t.repo.path, ".patchbook/hooks.ts");
+    const hooks = join(realpathSync(t.repo.path), ".patchbook/hooks.ts");
     writeFileSync(hooks, dedent(`
       export function blockTerms(path: string, block: string) {
         return block.includes("wave") ? "ba" : [];
@@ -388,7 +388,7 @@ describe("VendorTest", () => {
 
   for (const [returned, said] of [["undefined", "undefined"], ["[1]", "one holding 1"]]) {
     vendorTest(`a blockTerms hook that returns ${returned} says what it must return and what it returned`, (t) => {
-      const hooks = join(t.repo.path, ".patchbook/hooks.ts");
+      const hooks = join(realpathSync(t.repo.path), ".patchbook/hooks.ts");
       writeFileSync(hooks, `export function blockTerms() {\n  return ${returned};\n}\n`);
       const status = t.pb(["status"], { cwd: t.repo.path, code: 1 });
       expect(status.stderr).toContain(`${hooks}: blockTerms must return an array or iterable of strings, not ${said}`);

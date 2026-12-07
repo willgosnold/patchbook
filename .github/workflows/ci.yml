@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    name: test (${{ matrix.os }}, ${{ matrix.user }}, ${{ matrix.shard }})
+    name: test (${{ matrix.os }}, ${{ matrix.user }}, ${{ matrix.shard }}${{ matrix.tmpdir && ', symlinked TMPDIR' || '' }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -30,6 +30,14 @@ jobs:
         shard: [fork, vendor, rest]
         exclude:
           - { os: macos-latest, user: root }
+        # On macOS the temp folder sits behind the /var -> /private/var
+        # symlink, and patchbook prints the resolved path. A test that
+        # compares that output with an unresolved temp path fails only on
+        # macOS, which pull requests don't run. The Ubuntu runner-user jobs
+        # put TMPDIR behind a symlink, so that kind of test fails on the PR.
+        # Root jobs keep the plain /tmp.
+        include:
+          - { os: ubuntu-latest, user: runner, tmpdir: symlink }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +59,11 @@ jobs:
       # its own sandbox.
       - name: Tests as ${{ matrix.user }}
         run: |
+          if [ "$TMPDIR_KIND" = symlink ]; then
+            mkdir "$RUNNER_TEMP/real"
+            ln -s "$RUNNER_TEMP/real" "$RUNNER_TEMP/link"
+            export TMPDIR="$RUNNER_TEMP/link"
+          fi
           as=()
           if [ "$USER_KIND" = root ]; then as=(sudo env "PATH=$PATH" HOME=/root); fi
           "${as[@]}" bash -euxo pipefail -c '
@@ -68,6 +81,7 @@ jobs:
         env:
           USER_KIND: ${{ matrix.user }}
           SHARD: ${{ matrix.shard }}
+          TMPDIR_KIND: ${{ matrix.tmpdir }}
 
   # main's ruleset requires a check named "test (ubuntu-latest)". This job
   # gives that name one result for the whole matrix above.
