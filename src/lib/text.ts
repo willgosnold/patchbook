@@ -49,6 +49,22 @@ export function byCodePoint(a: string, b: string): number {
   return a.length - b.length;
 }
 
+/** `quote` for bytes that may not be UTF-8, such as a name in a git tree: each byte outside a UTF-8 character is `\ooo`, three octal digits, as git writes it. */
+export function quoteBytes(data: Uint8Array): string {
+  let out = "";
+  let text = 0;
+  for (let i = 0; i < data.length; ) {
+    const n = [1, 2, 3, 4].find((len) => i + len <= data.length && isText(data.subarray(i, i + len)));
+    if (n !== undefined) {
+      i += n;
+      continue;
+    }
+    out += quote(decode(data.subarray(text, i))).slice(1, -1) + `\\${data[i]!.toString(8).padStart(3, "0")}`;
+    text = ++i;
+  }
+  return `"${out}${quote(decode(data.subarray(text))).slice(1, -1)}"`;
+}
+
 /** What a message writes for a value that came from outside: JSON, with every control and format character escaped too.
  * JSON.stringify leaves DEL, U+0080 to U+009F and format characters such as U+202E raw, and a terminal can act on them. */
 export function quote(value: unknown): string {
