@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { Case, Repo, TIMEOUT, type Run, crashCmd, sh } from "../helpers";
+import { Case, Repo, TIMEOUT, type Run, crashCmd, sh, sourceOnlyDescribe } from "../helpers";
 import { read, isSymlink, tree, checkedUpstream, lockPin, lockNames, withPin, forkOf, ForkCase, forkTest, forkTestOnCaseSensitiveFs, installManager, NOTE_STAGED, SKILL_FILE, AWKWARD, upstreamsOf, repoState, fakeSsh, startingRepo, storeRefs } from "../e2e-fixtures.ts";
 
 test("clone keeps the destination it was given", () => {
@@ -1624,7 +1624,7 @@ for (const manager of ["git", "husky"]) {
   }, TIMEOUT);
 }
 
-describe.skipIf(!!process.env["PATCHBOOK_CMD"])("init stopped by a preload, so only from source", () => {
+sourceOnlyDescribe("init stopped by a preload", () => {
   const preloaded = (t: Case, cwd: string, env: Record<string, string>, args: string[]): Run =>
     sh([...crashCmd(), ...args], { cwd, env: { ...t.env, PATCHBOOK_HOOK: "", ...env }, check: false });
 

@@ -1,4 +1,4 @@
-import { test } from "bun:test";
+import { describe, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -49,6 +49,14 @@ export function splitWords(line: string): string[] {
 
 // The implementation under test, as a command line. Defaults to the TypeScript one.
 export const CMD = splitWords(process.env["PATCHBOOK_CMD"] || [process.execPath, TOOL].map(shellQuote).join(" "));
+
+/** CI selects the describes that skip against a binary by this phrase in their title, and runs them from source. */
+export const SOURCE_ONLY = "so only from source";
+
+/** A describe that needs the TypeScript source, such as a preload. It skips under PATCHBOOK_CMD, and its title carries SOURCE_ONLY. */
+export function sourceOnlyDescribe(name: string, body: () => void): void {
+  describe.skipIf(!!process.env["PATCHBOOK_CMD"])(`${name}, ${SOURCE_ONLY}`, body);
+}
 
 let crashBinary: string | undefined;
 

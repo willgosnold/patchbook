@@ -44,7 +44,9 @@ jobs:
         run: bun test/crash-build.ts check dist/patchbook
       # Root ignores file permissions, so a test that needs a refused write must be skipped by permissionTest. One that is not fails the root jobs.
       # The "rest" shard also runs every test file but e2e from source, then
-      # the e2e describes that skip under PATCHBOOK_CMD. Each unit file gets a
+      # the e2e describes that skip under PATCHBOOK_CMD, by the phrase
+      # sourceOnlyDescribe in test/helpers.ts puts in their title (test/ci.test.ts
+      # checks the two match). Each unit file gets a
       # fresh module registry: units.test.ts needs settings.ts loaded under
       # its own sandbox.
       - name: Tests as ${{ matrix.user }}
