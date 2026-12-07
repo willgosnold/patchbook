@@ -181,7 +181,7 @@ function askModel(provider: string, spec: Provider, model: string, effort: strin
   if (result.timedOut) throw new ModelFailed(`${provider} took longer than ${seconds}s`, `${provider} took longer than ${seconds}s (intent.timeout).`);
   if (result.code !== 0) {
     const said = Array.from(decodeReplace(result.stderr).trim()).slice(-500).join("");
-    throw new ModelFailed(`${provider} failed: ${said.split("\n")[0] || `exit code ${result.code}`}`, `${provider} failed: ${said}.`);
+    throw new ModelFailed(`${provider} failed: ${said ? quote(said.split("\n")[0]) : `exit code ${result.code}`}`, `${provider} failed: ${said ? quote(said) : `exit code ${result.code}`}.`);
   }
   return decodeReplace(result.stdout);
 }

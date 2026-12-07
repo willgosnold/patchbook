@@ -20,7 +20,7 @@ import { forgetBlobOids } from "./lib/hash.ts";
 import { jsonText } from "./lib/shape.ts";
 import { type Env, git, run, spawn } from "./lib/proc.ts";
 import { say, verbatim, warn } from "./lib/term.ts";
-import { byCodePoint, bytesEqual, decode, encode, isText } from "./lib/text.ts";
+import { byCodePoint, bytesEqual, decode, encode, escape, isText } from "./lib/text.ts";
 import { pinned, refuseMergedUpstream } from "./store.ts";
 import { readLastSync, syncConflicts } from "./sync.ts";
 
@@ -44,7 +44,7 @@ export function describe(p: Problem): string {
     case "unrecorded":
     case "check": {
       const extra = "edit" in p && p.edit ? ` ${p.edit}` : "";
-      return `${p.problem.padEnd(9)} ${at}${extra}: ${p.detail}`;
+      return escape(`${p.problem.padEnd(9)} ${at}${extra}: ${p.detail}`);
     }
     default: {
       const _exhaustive: never = p;

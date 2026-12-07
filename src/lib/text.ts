@@ -65,12 +65,20 @@ export function quoteBytes(data: Uint8Array): string {
   return `"${out}${quote(decode(data.subarray(text))).slice(1, -1)}"`;
 }
 
+const ESCAPED = /[\p{Cc}\p{Cf}\p{Cs}]/gu;
+
+/** text with every control and format character, and every lone surrogate, escaped, because a terminal can act on them.
+ * Each is written as JSON writes it (`\n`, `\u001b`), or else as `\uXXXX`, one per UTF-16 unit, so the result stays JSON. */
+export const escape = (text: string): string =>
+  text.replace(ESCAPED, (c) => {
+    const json = JSON.stringify(c).slice(1, -1);
+    if (json !== c) return json;
+    return Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join("");
+  });
+
+/** Whether `escape` leaves text as it is, so it can be shown as typed. */
+export const isPlain = (text: string): boolean => escape(text) === text;
+
 /** What a message writes for a value that came from outside: JSON, with every control and format character escaped too.
  * JSON.stringify leaves DEL, U+0080 to U+009F and format characters such as U+202E raw, and a terminal can act on them. */
-export function quote(value: unknown): string {
-  const json = JSON.stringify(value) as string | undefined;
-  return (json ?? String(value)).replace(/[\p{Cc}\p{Cf}]/gu, (c) => {
-    const code = c.codePointAt(0)!;
-    return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
-  });
-}
+export const quote = (value: unknown): string => escape((JSON.stringify(value) as string | undefined) ?? String(value));
