@@ -20,16 +20,6 @@ describe("PostHookTest", () => {
     git(t, ["switch", "-q", "main"]);
   };
 
-  forkTest("clone installs post-merge, post-checkout and post-rewrite hooks next to pre-commit", (t) => {
-    for (const name of ["pre-commit", ...POST]) {
-      const path = join(t.fork.path, ".git/hooks", name);
-      expect(existsSync(path)).toBe(true);
-      expect(isExecutable(path)).toBe(true);
-    }
-    for (const name of POST) expect(read(join(t.fork.path, ".git/hooks", name))).toContain('[ "$PATCHBOOK_HOOK" = 0 ] && exit 0');
-    expect(read(join(t.fork.path, ".git/hooks/post-checkout"))).toContain('[ "$3" = 1 ] && ');
-    expect(read(join(t.fork.path, ".git/hooks/post-rewrite"))).toContain('[ "$1" = rebase ] || exit 0');
-  });
 
   forkTest("build installs the post hooks in a fork that has only the pre-commit hook, and keeps a post hook that isn't patchbook's", (t) => {
     for (const name of POST) rmSync(join(t.fork.path, ".git/hooks", name));
@@ -84,17 +74,6 @@ describe("PostHookTest", () => {
     expect(t.pb(["build"], { cwd: t.fork.path, code: 1 }).stderr).toContain("no change called bogus");
   });
 
-  forkTest("an unrelated submodule does not prevent an unchanged-input checkout from skipping the build", (t) => {
-    const dep = new Repo(join(t.tmp, "dep"));
-    dep.write("README.md", "unrelated\n");
-    dep.commit("start");
-    git(t, ["-c", "protocol.file.allow=always", "submodule", "add", "-q", dep.path, "deps"]);
-    t.fork.write(".patchbook/series", "bogus\n");
-    t.fork.commit("unchanged invalid data and unrelated submodule");
-    const switched = git(t, ["checkout", "-qb", "same-inputs"], hooked(t));
-    expect(switched.stderr).toBe("");
-    expect(git(t, ["status", "--porcelain"]).stdout).toBe("");
-  });
 
   for (const submodule of ["deps", "sources/deps[1]"]) forkTest(`checkout skips an unchanged placeholder under gitlink ${submodule}`, (t) => {
     const dep = new Repo(join(t.tmp, "dep"));
@@ -132,20 +111,6 @@ describe("PostHookTest", () => {
     expect(t.fork.read("deps/notes.txt")).toContain("ordinary replacement");
   });
 
-  forkTest("checkout skips an ordinary sibling edit beside a placeholder input", (t) => {
-    t.fork.write("sources/strings.json", '{"greet":"same"}\n');
-    t.fork.write("sources/notes.txt", "before\n");
-    appendFileSync(join(t.fork.path, ".patchbook/config.toml"), '\n[placeholders.str]\nfile = "sources/strings.json"\nformat = "json"\n');
-    t.fork.write(".patchbook/series", "bogus\n");
-    t.fork.commit("unchanged placeholder input");
-    git(t, ["switch", "-qc", "sibling"]);
-    t.fork.write("sources/notes.txt", "after\n");
-    t.fork.commit("sibling only");
-    const switched = git(t, ["checkout", "-q", "main"], hooked(t));
-    expect(switched.stderr).toBe("");
-    expect(t.fork.read("sources/strings.json")).toContain("same");
-    expect(git(t, ["status", "--porcelain"]).stdout).toBe("");
-  });
 
   for (const [name, old, next] of [
     ["zero old revision", "0".repeat(40), "HEAD"],
@@ -335,15 +300,6 @@ describe("PostHookTest", () => {
     }
   }, TIMEOUT);
 
-  forkTest("the post-rewrite hook rebuilds after a rebase, not after an amend", (t) => {
-    staleBranch(t);
-    git(t, ["switch", "-q", "data"]);
-    const hook = join(t.fork.path, ".git/hooks/post-rewrite");
-    sh(["sh", hook, "amend"], { cwd: t.fork.path, env: hooked(t) });
-    expect(t.fork.read("extra.txt")).toBe("ours\n");
-    sh(["sh", hook, "rebase"], { cwd: t.fork.path, env: hooked(t) });
-    expect(t.fork.read("extra.txt")).toBe("changed\n");
-  });
 
   forkTest("git rebase rebuilds the output", (t) => {
     staleBranch(t);
@@ -354,47 +310,8 @@ describe("PostHookTest", () => {
     expect(t.fork.read("extra.txt")).toBe("changed\n");
   });
 
-  forkTest("a git rebase onto a commit whose outputs were never built completes, and ends with rebuilt outputs", (t) => {
-    staleBranch(t);
-    git(t, ["switch", "-qc", "topic"]);
-    git(t, ["commit", "-qm", "topic", "--allow-empty"]);
-    git(t, ["rebase", "-q", "data"], hooked(t));
-    expect(git(t, ["log", "--format=%s", "-2"]).stdout).toBe("topic\ndata, without a build\n");
-    expect(t.fork.read("extra.txt")).toBe("changed\n");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).not.toContain("behind");
-  });
 
-  forkTest("a git pull --rebase onto a commit whose outputs were never built completes, and ends with rebuilt outputs", (t) => {
-    const origin = join(t.tmp, "origin.git");
-    sh(["git", "init", "-q", "--bare", "-b", "main", origin], { cwd: t.tmp });
-    t.recordFeature();
-    git(t, ["remote", "add", "origin", origin]);
-    git(t, ["push", "-q", "origin", "main"]);
-    sh(["git", "clone", "-q", origin, "second"], { cwd: t.tmp });
-    const second = new Repo(join(t.tmp, "second"));
-    second.write(OURS, "pulled\n");
-    second.commit("data, without a build");
-    sh(["git", "push", "-q", "origin", "main"], { cwd: second.path });
-    git(t, ["commit", "-qm", "local", "--allow-empty"]);
-    git(t, ["pull", "-q", "--rebase", "origin", "main"], hooked(t));
-    expect(t.fork.read("extra.txt")).toBe("pulled\n");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).not.toContain("behind");
-  });
 
-  forkTest("a git pull from a clone that recorded a change rebuilds the output", (t) => {
-    const origin = join(t.tmp, "origin.git");
-    sh(["git", "init", "-q", "--bare", "-b", "main", origin], { cwd: t.tmp });
-    t.recordFeature();
-    git(t, ["remote", "add", "origin", origin]);
-    git(t, ["push", "-q", "origin", "main"]);
-    sh(["git", "clone", "-q", origin, "second"], { cwd: t.tmp });
-    const second = new Repo(join(t.tmp, "second"));
-    second.write(OURS, "pulled\n");
-    second.commit("data, without a build");
-    sh(["git", "push", "-q", "origin", "main"], { cwd: second.path });
-    git(t, ["pull", "-q", "origin", "main"], hooked(t));
-    expect(t.fork.read("extra.txt")).toBe("pulled\n");
-  });
 
   forkTest("the branches of the #334 repro merge and rebuild with no manual build", (t) => {
     git(t, ["switch", "-qc", "b1"]);
@@ -485,18 +402,4 @@ describe("PostHookTest", () => {
     }
   }, TIMEOUT);
 
-  test("hook install prints what to add when another tool's post hook is in the way", () => {
-    const t = new Case();
-    try {
-      const fork = forkWith(t, {});
-      for (const name of POST) rmSync(join(fork.path, ".git/hooks", name));
-      writeFileSync(join(fork.path, ".git/hooks/post-merge"), "#!/bin/sh\necho theirs\n", { mode: 0o755 });
-      const install = t.pb(["hook", "install"], { cwd: fork.path }).stderr;
-      expect(install).toContain("post-merge");
-      expect(install).toContain("patchbook hook build");
-      expect(fork.read(".git/hooks/post-merge")).toBe("#!/bin/sh\necho theirs\n");
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
 });

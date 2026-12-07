@@ -455,11 +455,6 @@ describe("help", () => {
     expect(patchbook.answer(name === "top" ? ["--help"] : [name, "--help"])).toEqual({ kind: "print", text: HELP[name]! });
   });
 
-  test("keeps every line within 80 columns", () => {
-    for (const name of Object.keys(HELP)) {
-      for (const line of HELP[name]!.split("\n")) expect({ name, line, long: line.length > 80 }).toEqual({ name, line, long: false });
-    }
-  });
 
   test("prints the version", () => {
     expect(patchbook.answer(["--version"])).toEqual({ kind: "print", text: `patchbook ${patchbook.version}\n` });

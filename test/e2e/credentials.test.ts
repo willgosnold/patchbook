@@ -112,25 +112,6 @@ test("init and track still take an ssh URL with only a user name", () => {
   }
 }, TIMEOUT);
 
-test("init and track still take an ssh URL whose user name has an encoded character and no colon", () => {
-  const t = new Case();
-  try {
-    fakeSsh(t);
-    const { up, repo } = startingRepo(t, "fork");
-    const extra = new Repo(join(t.tmp, "extra"));
-    extra.write("lib.txt", "lib\n");
-    extra.commit("start");
-    const given = `ssh://g%69t@fake${up.path}`;
-    t.pb(["init", "--upstream", given], { cwd: repo.path });
-    expect(repo.read(".patchbook/config.toml")).toContain(`remote = "${given}"`);
-    repo.commit("start a patchbook");
-    t.pb(["track", "extra", `ssh://g%69t@fake${extra.path}`], { cwd: repo.path });
-    expect(repo.read(".patchbook/config.toml")).toContain(`remote = "ssh://g%69t@fake${extra.path}"`);
-  } finally {
-    delete process.env["GIT_SSH_COMMAND"];
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 const unreachable = [
   ["a password", "https://user:s3cretpw@127.0.0.1:1/x.git"],

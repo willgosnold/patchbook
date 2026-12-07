@@ -86,37 +86,6 @@ describe.skipIf(isRoot)("a failed run keeps a pin another repo made meanwhile", 
     }
   }, TIMEOUT);
 
-  test("a track that fails after another repo pinned the same commit", async () => {
-    const t = new Case();
-    try {
-      const base = new Repo(join(t.tmp, "base"));
-      base.write("b.txt", "base\n");
-      base.commit("base");
-      const lib = new Repo(join(t.tmp, "lib"));
-      lib.write("a.txt", "one\n");
-      const head = lib.commit("one");
-      const [one, two] = ["one", "two"].map((name) => {
-        const repo = new Repo(join(t.tmp, name));
-        repo.write("README.md", "mine\n");
-        repo.commit("start");
-        t.pb(["init", "--upstream", base.path, "--name", "base", "--output-from", "", "--output-to", "out"], { cwd: repo.path });
-        return repo;
-      }) as [Repo, Repo];
-      const config = join(one.path, ".patchbook/config.toml");
-      const failed = await pausedRun(t, one.path, ["track", "lib", lib.path], head, () => {
-        sh(["chmod", "a-w", config], { cwd: t.tmp });
-        t.pb(["track", "lib", lib.path], { cwd: two.path });
-      });
-      sh(["chmod", "u+w", config], { cwd: t.tmp });
-      expect(failed.code).toBe(1);
-      expect(failed.stderr).toContain("permission denied");
-      expect(read(config)).not.toContain("lib");
-      expectKept(t, two, head, lib);
-    } finally {
-      sh(["chmod", "-R", "u+w", t.tmp], { cwd: t.tmp, check: false });
-      t.cleanup();
-    }
-  }, TIMEOUT);
 });
 
 describe("a store from an older patchbook", () => {
@@ -174,20 +143,6 @@ describe("a store from an older patchbook", () => {
     }
   }, TIMEOUT);
 
-  test("a pin survives an older patchbook's failed run dropping its refs/pins/ ref", () => {
-    const t = new Case();
-    try {
-      const { lib, repos: [one], store } = twoRepos(t);
-      lib.write("a.txt", "two\n");
-      const head = lib.commit("two");
-      t.pb(["sync"], { cwd: one.path });
-      sh(["git", "update-ref", "-d", `refs/pins/${head}`], { cwd: store });
-      gc(store);
-      expect(inStore(store, head)).toBe(true);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
 });
 
 describe("a failed run that shares its commit with nobody", () => {

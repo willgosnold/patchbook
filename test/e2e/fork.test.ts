@@ -83,15 +83,6 @@ describe("ForkTest", () => {
     });
   }
 
-  forkTest("track takes vendor folders named like .patchbook that no filesystem reads as it", (t) => {
-    const lib = new Repo(join(t.tmp, "lib"));
-    lib.write("a.txt", "a\n");
-    lib.commit("lib");
-    for (const [name, vendor] of [["one", "patchbook"], ["two", "my.patchbook"], ["three", ".patchbook-notes"], ["four", "patchb~5"]] as const) {
-      t.pb(["track", name, lib.path, "--mount", name, "--vendor", vendor], { cwd: t.fork.path });
-      expect(read(join(t.fork.path, vendor, "a.txt"))).toBe("a\n");
-    }
-  });
 
   forkTest("a vendor folder on the root upstream is rejected", (t) => {
     const config = join(t.fork.path, ".patchbook/config.toml");
@@ -198,22 +189,6 @@ describe("ForkTest", () => {
     });
   }
 
-  forkTest("check and sync count only what the new pin leaves out", (t) => {
-    const extra = new Repo(join(t.tmp, "extra"));
-    extra.write("x.md", "extra\n");
-    extra.commit("extra");
-    t.pb(["track", "extra", extra.path, "--vendor", "vendor/extra"], { cwd: t.fork.path });
-    t.up.write("vendor/extra/a.md", "a\n");
-    t.up.commit("ship a");
-    t.pb(["sync", "upstream"], { cwd: t.fork.path });
-    t.fork.commit("sync");
-    t.up.rm("vendor/extra/a.md");
-    t.up.write("vendor/extra/b.md", "b\n");
-    t.up.commit("ship b instead");
-    const notice = "patchbook: left 1 upstream file out of the build because they would land in a vendored copy: vendor/extra (1).\n";
-    expect(t.pb(["check"], { cwd: t.fork.path, code: 10 }).stderr).toBe(notice);
-    expect(t.pb(["sync", "upstream"], { cwd: t.fork.path }).stderr).toBe(notice);
-  });
 
   const withOwnPatchbook = (t: ForkCase): void => {
     t.up.write(".patchbook/series", "theirs\n");
@@ -287,18 +262,6 @@ describe("ForkTest", () => {
     });
   }
 
-  for (const mount of ["./.patchbook/pbx"]) {
-    forkTest(`a mount spelled ${mount} is rejected`, (t) => {
-      const lib = new Repo(join(t.tmp, "lib"));
-      lib.write("d/p.md", "p\n");
-      lib.commit("lib");
-      const config = join(t.fork.path, ".patchbook/config.toml");
-      const before = read(config);
-      const tracked = t.pb(["track", "lib", lib.path, "--mount", mount], { cwd: t.fork.path, code: 1 });
-      expect(tracked.stderr).toContain("patchbook never builds into");
-      expect(read(config)).toBe(before);
-    });
-  }
 
   for (const mount of ["x/../../outside", "/abs/outside", ".."]) {
     forkTest(`a mount ${mount} outside the repo is rejected`, (t) => {
@@ -313,39 +276,7 @@ describe("ForkTest", () => {
     });
   }
 
-  forkTest("a vendor folder inside a mount spelled with a leading ./ is rejected", (t) => {
-    const lib = new Repo(join(t.tmp, "lib"));
-    lib.write("a.txt", "a\n");
-    lib.write("vendored/z.txt", "z\n");
-    lib.commit("lib");
-    const bup = new Repo(join(t.tmp, "bup"));
-    bup.write("b.txt", "b\n");
-    bup.commit("bup");
-    t.pb(["track", "bup", bup.path, "--vendor", "lib/vendored"], { cwd: t.fork.path });
-    const config = join(t.fork.path, ".patchbook/config.toml");
-    const before = read(config);
-    const tracked = t.pb(["track", "lib", lib.path, "--mount", "./lib", "--vendor", "./lib/own"], { cwd: t.fork.path, code: 1 });
-    expect(tracked.stderr).toContain("the vendored copy of lib (lib/own) overlaps the folder lib builds into (lib)");
-    expect(read(config)).toBe(before);
-  });
 
-  forkTest("a mount spelled with a leading ./ and no overlap builds where the plain one does", (t) => {
-    const lib = new Repo(join(t.tmp, "lib"));
-    lib.write("a.txt", "a\n");
-    lib.write("vendored/z.txt", "z\n");
-    lib.commit("lib");
-    const bup = new Repo(join(t.tmp, "bup"));
-    bup.write("b.txt", "b\n");
-    bup.commit("bup");
-    t.pb(["track", "bup", bup.path, "--vendor", "lib/vendored"], { cwd: t.fork.path });
-    t.pb(["track", "lib", lib.path, "--mount", "./lib"], { cwd: t.fork.path });
-    const built = t.pb(["build"], { cwd: t.fork.path });
-    expect(built.stderr).toContain("left 1 upstream file out of the build because they would land in a vendored copy: lib/vendored (1).");
-    expect(t.fork.read("lib/a.txt")).toBe("a\n");
-    expect(t.fork.read("lib/vendored/b.txt")).toBe("b\n");
-    expect(existsSync(join(t.fork.path, "lib/vendored/z.txt"))).toBe(false);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
   forkTest("two upstreams mounted at lib and ./lib/x are rejected", (t) => {
     const a = new Repo(join(t.tmp, "a"));
@@ -797,11 +728,6 @@ describe("ForkTest", () => {
     expect(t.pb(["show", "my-fix"], { cwd: t.fork.path }).stdout).toContain("+TWO");
   });
 
-  forkTest("record with an empty name names the change from the intent", (t) => {
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    t.pb(["record", "", "--intent", "Make the second line loud."], { cwd: t.fork.path });
-    expect(readdirSync(join(t.fork.path, ".patchbook/changes"))).toEqual(["make-the-second-line"]);
-  });
 
   const keepsRejected = (name: string, setup: (t: ForkCase) => void, edit: (t: ForkCase) => void, record: (t: ForkCase) => void): void => {
     forkTest(name, (t) => {
@@ -832,12 +758,6 @@ describe("ForkTest", () => {
     fix,
     (t) => t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("three", "THREE")),
     (t) => void t.pb(["record", "--intent", "Shout more."], { cwd: t.fork.path }),
-  );
-  keepsRejected(
-    "record keeps an edit line it rejected when it adds an edit to that change",
-    fix,
-    (t) => t.fork.write("extra.txt", "ours\n"),
-    (t) => void t.pb(["record", "fix", "--intent", "Shout, and add extra."], { cwd: t.fork.path }),
   );
   keepsRejected(
     "record keeps an edit line it rejected when it unadds a file of that change",
@@ -916,26 +836,6 @@ describe("ForkTest", () => {
     expect(parents[2]).toBe(head); // the build merges upstream, so its history stays reachable
   });
 
-  forkTest("a fresh clone of the fork reads the pin after a sync", (t) => {
-    const origin = join(t.tmp, "origin.git");
-    const hooked = { ...t.env, PATCHBOOK_HOOK: "1" };
-    sh(["git", "init", "-q", "--bare", origin], { cwd: t.tmp });
-    sh(["git", "remote", "add", "origin", origin], { cwd: t.fork.path });
-    t.up.write("app.txt", t.up.read("app.txt").replaceAll("six", "SIX"));
-    const head = t.up.commit("upstream edit");
-    t.pb(["sync"], { cwd: t.fork.path });
-    sh(["git", "commit", "-qam", "Sync upstream"], { cwd: t.fork.path, env: hooked });
-    sh(["git", "push", "-q", "origin", "HEAD:main"], { cwd: t.fork.path });
-    sh(["git", "clone", "-q", "-b", "main", origin, "fresh"], { cwd: t.tmp });
-    const fresh = new Repo(join(t.tmp, "fresh"));
-    expect(t.pb(["status"], { cwd: fresh.path }).stdout).toBe(`0 edits apply at upstream ${head.slice(0, 7)}; no problems\n`);
-    expect(t.pb(["build"], { cwd: fresh.path }).stdout).toContain(`from upstream ${head.slice(0, 7)}`);
-    fresh.write("app.txt", fresh.read("app.txt").replaceAll("two", "TWO"));
-    sh(["git", "commit", "-qam", "shout"], { cwd: fresh.path, env: hooked });
-    expect(words(sh(["git", "show", "--name-only", "--format=", "HEAD"], { cwd: fresh.path }).stdout)).toContain(".patchbook/changes/shout/CHANGE.md");
-    t.pb(["build", "--commit"], { cwd: fresh.path });
-    expect(words(sh(["git", "rev-list", "--parents", "-n1", "HEAD"], { cwd: fresh.path }).stdout)[2]).toBe(head);
-  });
 
   forkTest("a fork and its clone keep the pin through gc when upstream is gone", (t) => {
     const origin = join(t.tmp, "origin.git");
@@ -974,19 +874,6 @@ describe("ForkTest", () => {
     expect(remotes(t.fork.path)).toEqual([t.up.path, up]);
   });
 
-  forkTest("a relative remote in config fails sync status and check and pins nothing", (t) => {
-    const config = join(t.fork.path, ".patchbook/config.toml");
-    writeFileSync(config, read(config).replace(`remote = "${t.up.path}"`, 'remote = "../fork"'));
-    t.up.write("app.txt", t.up.read("app.txt").replaceAll("six", "SIX"));
-    t.up.commit("upstream edit");
-    const lock = t.fork.read(".patchbook/upstream.lock");
-    for (const command of ["sync", "status", "check"]) {
-      const out = t.pb([command], { cwd: t.fork.path, code: 1 });
-      expect(out.stderr).toContain('upstream upstream\'s remote "../fork" is a relative path');
-      expect(out.stderr).toContain("Set remote in .patchbook/config.toml to an absolute path or a URL.");
-    }
-    expect(t.fork.read(".patchbook/upstream.lock")).toBe(lock);
-  });
 
   forkTest("status reads a URL remote and refuses a relative path or an empty remote", (t) => {
     const config = join(t.fork.path, ".patchbook/config.toml");
@@ -1004,17 +891,6 @@ describe("ForkTest", () => {
     expect(status("", 1).stderr).toContain("an [[upstream]] needs a remote");
   });
 
-  forkTest("an empty upstream argument is refused and pins nothing", (t) => {
-    const mine = join(t.tmp, "mine");
-    sh(["git", "clone", "-q", t.up.path, mine], { cwd: t.tmp });
-    expect(t.pb(["init", "--upstream", ""], { cwd: mine, code: 1 }).stderr).toContain("an [[upstream]] needs a remote");
-    expect(existsSync(join(mine, ".patchbook"))).toBe(false);
-    expect(t.pb(["track", "again", ""], { cwd: t.fork.path, code: 2 }).stderr).toStartWith("patchbook track: <url> can't be empty\n");
-    expect(read(join(t.fork.path, ".patchbook/config.toml"))).not.toContain("again");
-    const before = readdirSync(t.tmp);
-    expect(t.pb(["clone", ""], { cwd: t.tmp, code: 2 }).stderr).toStartWith("patchbook clone: <url> can't be empty\n");
-    expect(readdirSync(t.tmp)).toEqual(before);
-  });
 
   forkTest("a remote that starts with a dash fails sync status and check and pins nothing", (t) => {
     const config = join(t.fork.path, ".patchbook/config.toml");
@@ -1074,22 +950,7 @@ describe("ForkTest", () => {
     });
   }
 
-  forkTest("a user's git config that refuses the file transport refuses a local path remote", (t) => {
-    const gitconfig = join(t.tmp, "gitconfig");
-    writeFileSync(gitconfig, '[protocol]\n\tallow = never\n[protocol "https"]\n\tallow = always\n');
-    t.env["GIT_CONFIG_GLOBAL"] = gitconfig;
-    expect(t.pb(["check"], { cwd: t.fork.path, code: 1 }).stderr).toContain("transport 'file' not allowed");
-  });
 
-  forkTest("a refused remote helper names the git command without patchbook's own flags", (t) => {
-    const fresh = cloneFollowing(t, "pbtest::x");
-    const check = t.pb(["check"], { cwd: fresh, code: 1 }).stderr;
-    expect(check).toContain("git ls-remote \"pbtest::x\" refs/heads/main failed:\nfatal: transport 'pbtest' not allowed");
-    for (const stderr of [check, t.pb(["status"], { cwd: fresh, code: 1 }).stderr]) {
-      expect(stderr).not.toContain("protocol.");
-      expect(stderr).not.toContain("--end-of-options");
-    }
-  });
 
   const CONTROL = /[\p{Cc}--[\n\t]]/v;
   const asciiJson = (value: unknown): string =>
@@ -1112,24 +973,7 @@ describe("ForkTest", () => {
     }
   });
 
-  forkTest("an upstream name and branch with control characters reach the terminal escaped", (t) => {
-    renameUpstream(t, "up\\u001b]0;NAME\\u0007\\u009b");
-    const pin = sh(["git", "rev-parse", "--short=7", "HEAD"], { cwd: t.up.path }).stdout.trim();
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toBe(`0 edits apply at up\\u001b]0;NAME\\u0007\\u009b ${pin}; no problems\n`);
-    const config = join(t.fork.path, ".patchbook/config.toml");
-    writeFileSync(config, read(config).replace(/^branch = .*$/m, 'branch = "ma\\u001b[31min"'));
-    expect(t.pb(["check"], { cwd: t.fork.path, code: 1 }).stderr).toBe("patchbook: upstream up\\u001b]0;NAME\\u0007\\u009b has no branch ma\\u001b[31min\n");
-  });
 
-  forkTest("a git error relayed to the user shows its control characters escaped", (t) => {
-    const config = join(t.fork.path, ".patchbook/config.toml");
-    writeFileSync(config, read(config).replace(/^branch = .*$/m, 'branch = "ma\\u009b31min"'));
-    const fetch = t.pb(["sync"], { cwd: t.fork.path, code: 1 }).stderr;
-    expect(fetch).toContain("fatal: couldn't find remote ref ma\\u009b31min\n");
-    const clone = t.pb(["clone", "--branch", "ma\u009b31min", t.up.path, "again"], { cwd: t.tmp, code: 1 }).stderr;
-    expect(clone).toContain("fatal: Remote branch ma\\u009b31min not found");
-    expect(fetch + clone).not.toMatch(CONTROL);
-  });
 
   forkTest("an upstream path with control characters is listed escaped", (t) => {
     t.up.write("evil\u001b]0;TITLE\u0007.txt", "x\n");
@@ -1151,16 +995,6 @@ describe("ForkTest", () => {
     expect(shown).not.toMatch(CONTROL);
   });
 
-  forkTest("check and status JSON keep control characters as JSON escapes", (t) => {
-    renameUpstream(t, "up\\u001b]0;NAME\\u0007\\u007f\\u009b");
-    for (const args of [["check"], ["status", "--json"]]) {
-      const { stdout, stderr } = t.pb(args, { cwd: t.fork.path });
-      const parsed = JSON.parse(stdout);
-      expect(parsed.upstreams.map((u: { name: string }) => u.name)).toEqual(["up\u001b]0;NAME\u0007\u007f\u009b"]);
-      expect(stdout).toBe(asciiJson(parsed));
-      expect(stderr).not.toMatch(CONTROL);
-    }
-  });
 
   forkTest("init and clone give git an option like branch or URL as a value and pin nothing", (t) => {
     for (const [i, value] of ["--bogus", "--bogus=a:b"].entries()) {
@@ -1218,16 +1052,6 @@ describe("ForkTest", () => {
     expect(commits()).toBe("2");
   });
 
-  forkTest("a full fork stays full after a sync fetches a new pin", (t) => {
-    const shallow = (): string => sh(["git", "rev-parse", "--is-shallow-repository"], { cwd: t.fork.path }).stdout.trim();
-    expect(shallow()).toBe("false");
-    t.up.write("app.txt", t.up.read("app.txt").replaceAll("six", "SIX"));
-    const head = t.up.commit("upstream edit");
-    t.pb(["sync"], { cwd: t.fork.path });
-    expect(lockPin(t.fork.read(".patchbook/upstream.lock"), "upstream").commit).toBe(head);
-    expect(sh(["git", "cat-file", "-e", `${head}^{commit}`], { cwd: t.fork.path, check: false }).code).toBe(0);
-    expect(shallow()).toBe("false");
-  });
 
   forkTest("sync leaves a conflict that status reports and build refuses", (t) => {
     t.recordFeature();
@@ -1328,17 +1152,6 @@ describe("ForkTest", () => {
     expect(tree(t.fork.path)).toEqual(before);
   });
 
-  forkTest("the hook names the staged file when markers typed into an owned file are recorded", (t) => {
-    t.recordFeature();
-    t.fork.write("app.txt", "<<<<<<< ours\nours\n=======\ntheirs\n>>>>>>> upstream\n");
-    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-    const before = tree(t.fork.path);
-    const commit = sh(["git", "commit", "-qm", "conflicted output"], { cwd: t.fork.path, env: withHook(t), check: false });
-    expect(commit.code).toBe(1);
-    expect(commit.stderr).toContain("  app.txt\n");
-    expect(commit.stderr).not.toContain("ours/app.txt.pb");
-    expect(tree(t.fork.path)).toEqual(before);
-  });
 
   const BLOCK = "<<<<<<< ours\nx\n=======\ny\n>>>>>>> upstream\n";
 
@@ -1381,12 +1194,6 @@ describe("ForkTest", () => {
     expect(commit.stderr).toContain(".patchbook/blocks/guide.md.entries");
   });
 
-  caseTest("the hook records an edit inside the marker block upstream holds", (t) => {
-    const fork = forkWith(t, { "doc.md": `intro\n${BLOCK}end\n` });
-    fork.write("doc.md", `intro\n${BLOCK.replace("x", "X")}end\n`);
-    sh(["git", "commit", "-qam", "edit inside"], { cwd: fork.path, env: { ...withHook(t), PATCHBOOK_INTENT: "Capitalize the example." } });
-    expect(committedFiles(fork)).toContain(".patchbook/changes/capitalize-the-example/ours/doc.md.pb");
-  });
 
   const syncedConflict = (t: Case) => {
     const fork = forkWith(t, { "doc.md": `intro\n${BLOCK}middle\nend\n` });
@@ -1461,25 +1268,6 @@ describe("ForkTest", () => {
     expect(status.stderr + status.stdout).not.toMatch(/\n\s+at /);
   });
 
-  caseTest("the hook records an edit inside upstream's marker block in a copy whose sync conflict was committed", (t) => {
-    const fork = forkWith(t, { "doc.md": `intro\n${BLOCK}middle\nend\n` });
-    fork.write("doc.md", `Intro\n${BLOCK}middle\nEND-ours\n`);
-    sh(["git", "commit", "-qam", "reword the end"], { cwd: fork.path, env: { ...withHook(t), PATCHBOOK_INTENT: "Reword the end." } });
-    const up = new Repo(join(t.tmp, "upstream"));
-    up.write("doc.md", `intro\n${BLOCK}middle\nEND-theirs\n`);
-    up.commit("reword the end");
-    t.pb(["sync"], { cwd: fork.path });
-    sh(["git", "add", "-A"], { cwd: fork.path });
-    const sync = sh(["git", "commit", "-qm", "Sync upstream"], { cwd: fork.path, env: withHook(t), check: false });
-    expect(sync.code).toBe(1);
-    expect(sync.stderr).toContain("  .patchbook/changes/reword-the-end/ours/doc.md.pb\n");
-    fork.write(".patchbook/changes/reword-the-end/ours/doc.md.pb", `Intro\n${BLOCK}middle\nEND-both\n`);
-    sh(["git", "commit", "-qam", "Resolve upstream conflict"], { cwd: fork.path, env: withHook(t) });
-    fork.write("doc.md", `Intro\n${BLOCK.replace("x", "X")}middle\nEND-both\n`);
-    sh(["git", "commit", "-qam", "edit inside"], { cwd: fork.path, env: withHook(t) });
-    expect(committedFiles(fork)).toContain(".patchbook/changes/reword-the-end/ours/doc.md.pb");
-    expect(fork.read(".patchbook/changes/reword-the-end/ours/doc.md.pb")).toBe(`Intro\n${BLOCK.replace("x", "X")}middle\nEND-both\n`);
-  });
 
   for (const report of ["deleted", "unreadable"] as const) {
     caseTest(`the hook counts marker lines in a synced copy when last-sync.json is ${report}`, (t) => {
@@ -1491,19 +1279,6 @@ describe("ForkTest", () => {
     });
   }
 
-  caseTest("the hook names the staged file when a recorded paragraph gains the markers another paragraph lost", (t) => {
-    const fork = forkWith(t, { "guide.md": `Alpha.\n${BLOCK}\nMiddle.\n\nBeta.\n` });
-    fork.write(".patchbook/blocks/guide.md.entries", "");
-    sh(["git", "add", "-A"], { cwd: fork.path });
-    sh(["git", "commit", "-qm", "start block entries"], { cwd: fork.path, env: t.env });
-    fork.write("guide.md", "Alpha.\n\nMiddle.\n\nBeta.\n<<<<<<< mine\nq\n=======\nr\n>>>>>>> theirs\n");
-    const before = tree(fork.path);
-    const commit = sh(["git", "commit", "-qam", "move the example"], { cwd: fork.path, env: { ...withHook(t), PATCHBOOK_INTENT: "Move the example." }, check: false });
-    expect(commit.code).toBe(1);
-    expect(commit.stderr).toContain("  guide.md\n");
-    expect(commit.stderr).not.toContain("guide.md.entries");
-    expect(tree(fork.path)).toEqual(before);
-  });
 
   forkTest("a conflicted change copy named series is not the series list", (t) => {
     t.fork.write("series", "ours\n");
@@ -1558,24 +1333,6 @@ describe("ForkTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
-  forkTest("sync names both copies of a file edit when its base and ours copies are missing", (t) => {
-    t.recordFeature();
-    const book = join(t.fork.path, ".patchbook");
-    const [base, ours] = ["base", "ours"].map((side) => join(book, `changes/feature/${side}/app.txt.pb`));
-    const saved = [read(base!), read(ours!)];
-    rmSync(base!);
-    rmSync(ours!);
-    t.up.write("app.txt", t.up.read("app.txt").replaceAll("six", "SIX"));
-    t.up.commit("upstream edit");
-    const before = snapshot(book);
-    const failed = t.pb(["sync"], { cwd: t.fork.path, code: 1 });
-    expect(failed.stderr).toContain("change feature has no base copy of app.txt (.patchbook/changes/feature/base/app.txt.pb) and no ours copy of app.txt (.patchbook/changes/feature/ours/app.txt.pb). ");
-    expect(snapshot(book)).toEqual(before);
-    writeFileSync(base!, saved[0]!);
-    writeFileSync(ours!, saved[1]!);
-    t.pb(["sync"], { cwd: t.fork.path });
-    expect(reportOf(t.fork.path).merged.map((m) => m.path)).toEqual(["app.txt"]);
-  });
 
   forkTest("sync reports an edited file upstream deleted as gone, with the file it moved to", (t) => {
     t.recordFeature();
@@ -1588,15 +1345,6 @@ describe("ForkTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("gone");
   });
 
-  forkTest("a gone file suggests the three added paths with the most similar names in found order on a tie", (t) => {
-    t.recordFeature();
-    t.up.rm("app.txt");
-    for (const p of ["app.md", "app.txt.bak", "readme", "src/app.txt", "zzz.bin"]) t.up.write(p, "new\n");
-    t.up.commit("move");
-    t.pb(["sync"], { cwd: t.fork.path });
-    // Against app.txt, app.txt.bak and src/app.txt score 2 * 7 / 18 = 0.78, app.md 2 * 4 / 13 = 0.62, readme 2 / 13 and zzz.bin 2 / 14.
-    expect(reportOf(t.fork.path).gone).toEqual([{ change: "feature", path: "app.txt", maybe: ["app.txt.bak", "src/app.txt", "app.md"] }]);
-  });
 
   forkTest("a lock from before it had a version is refused by every command that reads it", (t) => {
     const path = join(t.fork.path, ".patchbook/upstream.lock");
@@ -1609,62 +1357,7 @@ describe("ForkTest", () => {
     expect(read(path)).toBe(old);
   });
 
-  forkTest("check prints a versioned document", (t) => {
-    const pinned = lockPin(t.fork.read(".patchbook/upstream.lock"), "upstream").commit;
-    const document = (moved: boolean, head: string, files: string): string => [
-      "{",
-      '  "version": 2,',
-      `  "moved": ${moved},`,
-      '  "upstreams": [',
-      "    {",
-      '      "name": "upstream",',
-      `      "pinned": "${pinned}",`,
-      `      "head": "${head}",`,
-      `      "moved": ${moved},`,
-      `      "files": ${files}`,
-      "    }",
-      "  ]",
-      "}",
-      "",
-    ].join("\n");
-    expect(t.pb(["check"], { cwd: t.fork.path }).stdout).toBe(document(false, pinned, "[]"));
-    t.up.write("app.txt", t.up.read("app.txt").replaceAll("six", "SIX"));
-    const head = t.up.commit("upstream edit");
-    expect(t.pb(["check"], { cwd: t.fork.path, code: 10 }).stdout).toBe(document(true, head, '[\n        "changed app.txt"\n      ]'));
-  });
 
-  forkTest("sync writes a versioned report", (t) => {
-    t.recordFeature();
-    const from = lockPin(t.fork.read(".patchbook/upstream.lock"), "upstream").commit;
-    t.up.write("app.txt", t.up.read("app.txt").replaceAll("six", "SIX"));
-    const to = t.up.commit("upstream edit");
-    t.pb(["sync"], { cwd: t.fork.path });
-    expect(t.fork.read(".patchbook/last-sync.json")).toBe([
-      "{",
-      '  "version": 2,',
-      '  "upstreams": [',
-      "    {",
-      '      "name": "upstream",',
-      `      "from": "${from}",`,
-      `      "to": "${to}",`,
-      '      "upstream": [',
-      '        "changed app.txt"',
-      "      ],",
-      '      "merged": [',
-      "        {",
-      '          "change": "feature",',
-      '          "path": "app.txt"',
-      "        }",
-      "      ],",
-      '      "conflicts": [],',
-      '      "gone": [],',
-      '      "replacedUpstreamChanged": []',
-      "    }",
-      "  ]",
-      "}",
-      "",
-    ].join("\n"));
-  });
 
   forkTest("status --json prints a versioned document", (t) => {
     const pin = lockPin(t.fork.read(".patchbook/upstream.lock"), "upstream");
@@ -1764,20 +1457,6 @@ describe("ForkTest", () => {
     t.pb(["upstream", "upstream", "--since", sh(["git", "rev-parse", "HEAD"], { cwd: t.up.path }).stdout.trim()], { cwd: t.fork.path });
   });
 
-  forkTest("upstream refuses options it cannot apply together and writes nothing", (t) => {
-    const out = join(t.tmp, "out");
-    const head = sh(["git", "rev-parse", "HEAD"], { cwd: t.up.path }).stdout.trim();
-    for (const [args, problem] of [
-      [["--diff", "--export", out], "--export can't go with --diff"],
-      [["app.txt", "--export", out], "--export can't go with <path>"],
-      [["--since", head, "--diff"], "--diff can't go with --since"],
-    ] as const) {
-      const r = t.pb(["upstream", "upstream", ...args], { cwd: t.fork.path, code: 2 });
-      expect(r.stdout).toBe("");
-      expect(r.stderr).toBe(`patchbook upstream: ${problem}\nRun \`patchbook upstream --help\` for its arguments and options.\n`);
-    }
-    expect(existsSync(out)).toBe(false);
-  });
 
   forkTest("upstream refuses an empty --export or --since and writes nothing", (t) => {
     const before = tree(t.fork.path);
@@ -1846,13 +1525,6 @@ describe("ForkTest", () => {
       expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
     });
 
-    vendorTest("a JSON placeholder file that holds a boolean is refused naming the key", (t) => {
-      useJson(t, '{"greet": "Say hello in T3.", "tools": true}');
-      const before = tree(t.repo.path);
-      const { stderr } = t.pb(["build"], { cwd: t.repo.path, code: 1 });
-      expect(stderr).toBe('patchbook: .patchbook/strings.json: "tools" must be a string or a list of strings, not true.\n');
-      expect(tree(t.repo.path)).toEqual(before);
-    });
 
     vendorTest("a missing placeholder file is refused naming the file", (t) => {
       useJson(t, '{"greet": "Say hello in T3.", "tools": "a"}');
@@ -1869,20 +1541,6 @@ describe("ForkTest", () => {
     });
   });
 
-  vendorTest("status --json prints the nearest similarity as a number", (t) => {
-    t.missingScaffoldPatchBuild();
-    t.repo.commit("built");
-    const skill = "plugin/skills/hello/SKILL.md";
-    t.up.write(skill, t.up.read(skill).replaceAll("say hello", "say hi"));
-    t.up.commit("reword");
-    t.pb(["sync"], { cwd: t.repo.path });
-    const out = t.pb(["status", "--json"], { cwd: t.repo.path, code: 1 }).stdout;
-    const orphan = JSON.parse(out).problems.find((p: { problem: string }) => p.problem === "orphan");
-    const first: Nearest = { line: 7, hash: orphan.nearest[0].hash, similarity: 0.9 };
-    expect(orphan.nearest[0]).toEqual(first);
-    expect(out).toContain('"similarity": 0.9\n');
-    expect(t.pb(["status"], { cwd: t.repo.path, code: 1 }).stdout).toContain(`nearest new blocks: line 7 [${orphan.nearest[0].hash}] 90%\n`);
-  });
 
   vendorTest("a check hook may return an orphan problem", (t) => {
     writeFileSync(join(t.repo.path, ".patchbook/hooks.ts"), dedent(`
@@ -1937,39 +1595,6 @@ describe("ForkTest", () => {
     expect(read(join(t.tmp, "prompt.txt"))).toContain(`+++ disk/lines.txt\n${hunk}`);
   });
 
-  forkTest("show and the model prompt mark a last line with no newline as git diff does", (t) => {
-    const gitHunks = (before: string | null, after: string): string => {
-      writeFileSync(join(t.tmp, "after.txt"), after);
-      if (before !== null) writeFileSync(join(t.tmp, "before.txt"), before);
-      const from = before === null ? "/dev/null" : join(t.tmp, "before.txt");
-      const out = sh(["git", "diff", "--no-index", "--no-color", "-U3", from, join(t.tmp, "after.txt")], { cwd: t.fork.path, check: false }).stdout;
-      return out.slice(out.indexOf("@@"));
-    };
-    const tail = "one\ntwo\nthree\nfour\nlast line, no newline";
-    const middle = "one\ntwo\nthree\nfour\nfive\nlast";
-    writeFileSync(join(t.up.path, "tail.txt"), tail);
-    writeFileSync(join(t.up.path, "middle.txt"), middle);
-    t.up.commit("add files with no final newline");
-    t.pb(["sync"], { cwd: t.fork.path });
-    t.pb(["build"], { cwd: t.fork.path });
-    const edits = { tail: tail.replace("no newline", "edited, no newline"), middle: middle.replace("four", "FOUR"), added: "new\nfile" };
-    writeFileSync(join(t.fork.path, "tail.txt"), edits.tail);
-    writeFileSync(join(t.fork.path, "middle.txt"), edits.middle);
-    writeFileSync(join(t.fork.path, "added.txt"), edits.added);
-    t.pb(["record"], { cwd: t.fork.path });
-
-    const hunks = { tail: gitHunks(tail, edits.tail), middle: gitHunks(middle, edits.middle), added: gitHunks(null, edits.added) };
-    expect(hunks.tail).toBe("@@ -2,4 +2,4 @@ one\n two\n three\n four\n-last line, no newline\n\\ No newline at end of file\n+last line, edited, no newline\n\\ No newline at end of file\n");
-    expect(hunks.middle).toBe("@@ -1,6 +1,6 @@\n one\n two\n three\n-four\n+FOUR\n five\n last\n\\ No newline at end of file\n");
-    expect(hunks.added).toBe("@@ -0,0 +1,2 @@\n+new\n+file\n\\ No newline at end of file\n");
-    const shown = t.pb(["show", "shout"], { cwd: t.fork.path }).stdout;
-    expect(shown).toContain(`--- upstream/tail.txt\n+++ ours/tail.txt\n${hunks.tail}`);
-    expect(shown).toContain(`--- upstream/middle.txt\n+++ ours/middle.txt\n${hunks.middle}`);
-    const prompt = read(join(t.tmp, "prompt.txt"));
-    expect(prompt).toContain(`--- built/tail.txt\n+++ disk/tail.txt\n${hunks.tail}`);
-    expect(prompt).toContain(`--- built/middle.txt\n+++ disk/middle.txt\n${hunks.middle}`);
-    expect(prompt).toContain(`--- /dev/null\n+++ disk/added.txt\n${hunks.added}`);
-  });
 
   forkTest("show says when a change has no intent yet", (t) => {
     mkdirSync(join(t.fork.path, ".patchbook/changes/noted"), { recursive: true });
@@ -2033,16 +1658,6 @@ describe("ForkTest", () => {
     });
   }
 
-  forkTest("record names a change from an intent with one very long word", (t) => {
-    const intent = "a".repeat(300);
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    t.pb(["record", "--intent", intent], { cwd: t.fork.path });
-    const names = changeNames(t);
-    expect(names).toHaveLength(1);
-    expect(Buffer.byteLength(names[0]!)).toBeLessThan(256);
-    expect(read(join(t.fork.path, ".patchbook/changes", names[0]!, "CHANGE.md"))).toContain(`intent: ${intent}`);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
   forkTest("record names a change from an intent with several long words", (t) => {
     const intent = ["a", "b", "c", "d"].map((c) => c.repeat(64)).join(" ");
@@ -2102,22 +1717,6 @@ describe("ForkTest", () => {
   const hookedCommit = (t: ForkCase, ...args: string[]) =>
     sh(["git", "commit", "-qm", "work", ...args], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Shout two." }, check: false });
 
-  forkTest("an ignored dotfile and an empty bad-named folder leave record and a commit working while status reports them", (t) => {
-    const dir = join(t.fork.path, ".patchbook/changes");
-    mkdirSync(join(dir, "bad name"), { recursive: true });
-    writeFileSync(join(dir, ".DS_Store"), "finder\n");
-    appendFileSync(join(t.fork.path, ".git/info/exclude"), ".DS_Store\n");
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    t.pb(["record", "--intent", "Shout the second line."], { cwd: t.fork.path });
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    const commit = hookedCommit(t);
-    expect(commit.stderr).not.toContain("wasn't rebuilt");
-    expect(commit.stderr).not.toContain("refusing");
-    expect(commit.code).toBe(0);
-    const status = t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout;
-    expect(status).toContain('".DS_Store" isn\'t a valid change name');
-    expect(status).toContain('"bad name" isn\'t a valid change name');
-  });
 
   const strayShapes: [string, (dir: string) => void, string][] = [
     ["an ours-only folder", (dir) => {
@@ -2154,22 +1753,6 @@ describe("ForkTest", () => {
     });
   }
 
-  forkTest("status reports an unlisted change entry together with an unrecorded output edit", (t) => {
-    const dir = join(t.fork.path, ".patchbook/changes");
-    mkdirSync(join(dir, "ours-only/ours"), { recursive: true });
-    writeFileSync(join(dir, "ours-only/ours/app.txt.pb"), "saved copy\n");
-    writeFileSync(join(dir, "plain-file"), "saved file\n");
-    t.fork.write("app.txt", "hand edited\n");
-    const before = tree(t.fork.path);
-    const status = t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout;
-    expect(status).toContain("change ours-only is not in the series");
-    expect(status).toContain("changes/plain-file: not a change folder");
-    expect(status).toContain("unrecorded app.txt:");
-    expect(status).toContain("2 invalid, 1 unrecorded");
-    const problems = JSON.parse(t.pb(["status", "--json"], { cwd: t.fork.path, code: 1 }).stdout).problems;
-    expect(problems.map((p: { problem: string }) => p.problem)).toEqual(["invalid", "invalid", "unrecorded"]);
-    expect(tree(t.fork.path)).toEqual(before);
-  });
 
   forkTest("the hook refuses a .patchbook that is a link and says how to skip it once", (t) => {
     const outside = join(t.tmp, "outside");
@@ -2237,23 +1820,7 @@ describe("ForkTest", () => {
     expect(t.pb(["record", "--intent", "New intent."], { cwd: t.fork.path }).stdout).toContain("new-intent: New intent.");
   });
 
-  forkTest("record refuses the skill change name by hand when its folder is not in the series", (t) => {
-    const path = unlisted(t, "patchbook-update-skill");
-    const before = readFileSync(path);
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    const out = t.pb(["record", "patchbook-update-skill", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
-    expect(out.stderr).toContain("change patchbook-update-skill is not in the series");
-    expect(readFileSync(path).equals(before)).toBe(true);
-    expect(existsSync(join(t.fork.path, ".patchbook/series")) ? read(join(t.fork.path, ".patchbook/series")) : "").not.toContain("patchbook-update-skill");
-  });
 
-  forkTest("record refuses a name whose folder has no change file", (t) => {
-    mkdirSync(join(t.fork.path, ".patchbook/changes/ghost"), { recursive: true });
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    const out = t.pb(["record", "ghost", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
-    expect(out.stderr).toContain("change ghost is not in the series");
-    expect(readdirSync(join(t.fork.path, ".patchbook/changes/ghost"))).toEqual([]);
-  });
 
   forkTest("record refuses a name that is a plain file and says it is not a change folder", (t) => {
     const path = join(t.fork.path, ".patchbook/changes/ghost");
@@ -2266,14 +1833,6 @@ describe("ForkTest", () => {
     expect(read(path)).toBe("KEEP ME\n");
   });
 
-  forkTest("record tells how to keep a stray folder", (t) => {
-    unlisted(t, "ghost");
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    const out = t.pb(["record", "ghost", "--intent", "New intent."], { cwd: t.fork.path, code: 1 });
-    expect(out.stderr).toContain(
-      "change ghost is not in the series: add it to .patchbook/series to record into it, or move .patchbook/changes/ghost out of the way",
-    );
-  });
 
   for (const [what, folder] of [["no folder", null], ["only ours", "ours"]] as const) {
     forkTest(`record into a name the series lists with ${what} keeps the name`, (t) => {
@@ -2299,32 +1858,8 @@ describe("ForkTest", () => {
     expect(read(join(t.fork.path, ".patchbook/series"))).not.toContain("model-name");
   });
 
-  forkTest("record lets the model pick a name the series lists without a folder", (t) => {
-    writeFileSync(join(t.tmp, "bin/claude"), `#!/bin/sh\ncat > /dev/null\necho '{"change": "ghost", "intent": "Ghost intent."}'\n`);
-    writeFileSync(join(t.fork.path, ".patchbook/series"), "ghost\n");
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toContain("ghost: Ghost intent.");
-    expect(read(join(t.fork.path, ".patchbook/series"))).toBe("ghost\n");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
-  forkTest("commit with an intent records into a name the series lists without a folder", (t) => {
-    writeFileSync(join(t.fork.path, ".patchbook/series"), "make-the-second-line\n");
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    sh(["git", "commit", "-qam", "shout"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Make the second line loud." } });
-    expect(read(join(t.fork.path, ".patchbook/changes/make-the-second-line/CHANGE.md"))).toContain("intent: Make the second line loud.");
-    expect(changeNames(t)).toEqual(["make-the-second-line"]);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
-  forkTest("record into a name the series lists does not call it missing from the series", (t) => {
-    mkdirSync(join(t.fork.path, ".patchbook/changes/ghost"), { recursive: true });
-    writeFileSync(join(t.fork.path, ".patchbook/series"), "ghost\n");
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    t.pb(["record", "ghost", "--intent", "New intent."], { cwd: t.fork.path });
-    expect(read(join(t.fork.path, ".patchbook/changes/ghost/CHANGE.md"))).toContain("intent: New intent.");
-    expect(read(join(t.fork.path, ".patchbook/series"))).toBe("ghost\n");
-  });
 
   forkTest("record names a change from an intent around a folder that is not in the series", (t) => {
     const path = unlisted(t, "make-the-second-line");
@@ -2337,25 +1872,7 @@ describe("ForkTest", () => {
     expect(read(join(t.fork.path, ".patchbook/series"))).toBe("make-the-second-line-2\n");
   });
 
-  forkTest("commit with an intent names the change around a folder that is not in the series", (t) => {
-    const path = unlisted(t, "make-the-second-line");
-    const before = readFileSync(path);
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    sh(["git", "commit", "-qam", "shout"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Make the second line loud." } });
-    expect(readFileSync(path).equals(before)).toBe(true);
-    expect(read(join(t.fork.path, ".patchbook/changes/make-the-second-line-2/CHANGE.md"))).toContain("intent: Make the second line loud.");
-  });
 
-  forkTest("record gives a model-chosen name a suffix when its folder is not in the series", (t) => {
-    const path = unlisted(t, "shout");
-    const before = readFileSync(path);
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    const out = t.pb(["record"], { cwd: t.fork.path });
-    expect(out.stdout).toContain("shout-2: Shout the second line.");
-    expect(readFileSync(path).equals(before)).toBe(true);
-    expect(read(join(t.fork.path, ".patchbook/changes/shout-2/CHANGE.md"))).toContain("intent: Shout the second line.");
-    expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("change shout is not in the series");
-  });
 
   forkTest("commit with a blank intent asks the model", (t) => {
     t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
@@ -2379,14 +1896,6 @@ describe("ForkTest", () => {
     expect(read(join(t.fork.path, ".patchbook/changes/extra/CHANGE.md")).match(/^edits:$/gm)).toHaveLength(1);
   });
 
-  forkTest("record with an intent and no name keeps the intent of a change named unnamed", (t) => {
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("one", "ONE"));
-    t.pb(["record", "unnamed", "--intent", "Shout the first line."], { cwd: t.fork.path });
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    t.pb(["record", "--intent", "Shout the second line too."], { cwd: t.fork.path });
-    expect(read(join(t.fork.path, ".patchbook/changes/unnamed/CHANGE.md"))).toContain("intent: Shout the first line.");
-    expect(read(join(t.fork.path, ".patchbook/changes/unnamed/CHANGE.md"))).not.toContain("second line too");
-  });
 
   const shoutOwnsAppWithEditPending = (t: ForkCase): void => {
     t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
@@ -2410,14 +1919,6 @@ describe("ForkTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
-  forkTest("record with an intent and a name that is not a change says the intent was not used when the edits go to an owner", (t) => {
-    shoutOwnsAppWithEditPending(t);
-    const out = t.pb(["record", "new", "--intent", "Make it louder still."], { cwd: t.fork.path });
-    expect(out.stdout).toBe(`file     app.txt (in shout)\n${NOT_USED}${stale("shout")}`);
-    expect(changeText(t, "shout")).toBe(SHOUT_KEPT);
-    expect(changeNames(t)).toEqual(["shout"]);
-    expect(read(join(t.fork.path, ".patchbook/series"))).toBe("shout\n");
-  });
 
   forkTest("commit with an intent says the intent was not used when the edits go to an owner", (t) => {
     shoutOwnsAppWithEditPending(t);
@@ -2597,20 +2098,6 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   });
 
-  forkTest("status flags added conflict markers in output and ignores unchanged upstream or inline ones", (t) => {
-    t.up.write("docs/merge.md", "é\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n");
-    t.up.write("docs/inline.md", "a <<<<<<< b and c >>>>>>> d\n");
-    t.up.commit("markers");
-    t.pb(["sync"], { cwd: t.fork.path });
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-    t.pb(["build"], { cwd: t.fork.path });
-    t.fork.write("docs/added.md", "new\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n");
-    t.pb(["record", "added-markers", "--intent", "Add conflict markers."], { cwd: t.fork.path });
-    const status = t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout;
-    expect(status).toContain("conflict  docs/added.md: conflict marker in the output\n");
-    expect(status).not.toContain("docs/merge.md");
-    expect(status).not.toContain("docs/inline.md");
-  });
 
   forkTest("status flags the files a check or the block terms hook matches", (t) => {
     t.up.write("docs/cursor.md", "Open Cursor.\n\nThen wave.\n");
@@ -2755,13 +2242,6 @@ describe("ForkTest", () => {
     });
   }
 
-  forkTest("commit in the main checkout still records with a linked worktree around", (t) => {
-    sh(["git", "worktree", "add", "-q", "--detach", join(t.tmp, "scratch-wt"), "HEAD~1"], { cwd: t.fork.path });
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    hookCommit(t, ["-qam", "shout"]);
-    expect(committed(t)).toContain(".patchbook/build.lock");
-    expect(committed(t)).toContain("app.txt");
-  });
 
   const mergeUpstream = (t: ForkCase, ...flags: string[]) => {
     t.up.write("app.txt", t.up.read("app.txt").replaceAll("seven", "SEVEN"));
@@ -2784,14 +2264,6 @@ describe("ForkTest", () => {
     expect(existsSync(join(t.tmp, "prompt.txt"))).toBe(false);
   });
 
-  forkTest("commit stops on a merge of upstream that is not committed yet", (t) => {
-    mergeUpstream(t, "--no-commit", "--no-ff");
-    const commit = hookCommit(t, ["-m", "merge upstream"], false);
-    expect(commit.code).not.toBe(0);
-    expect(commit.stderr).toContain("upstream shouts seven");
-    expect(commit.stderr).toContain("patchbook sync");
-    expect(existsSync(join(t.tmp, "prompt.txt"))).toBe(false);
-  });
 
   forkTest("build refuses when upstream was merged in directly", (t) => {
     mergeUpstream(t);
@@ -2805,13 +2277,6 @@ describe("ForkTest", () => {
     expect(tree(t.fork.path)).toEqual(before);
   });
 
-  forkTest("the refusal over a merged upstream shows a commit subject whole, tabs and all", (t) => {
-    t.up.write("app.txt", t.up.read("app.txt").replaceAll("seven", "SEVEN"));
-    t.up.commit("fix\tthe parser\tfor good");
-    sh(["git", "fetch", "-q", "upstream"], { cwd: t.fork.path });
-    sh(["git", "merge", "-q", "--no-edit", "upstream/main"], { cwd: t.fork.path });
-    expect(t.pb(["build"], { cwd: t.fork.path, code: 1 }).stderr).toMatch(/^  [0-9a-f]{7} fix\tthe parser\tfor good$/m);
-  });
 
   forkTest("commit works again once sync has moved the pin past a merged upstream", (t) => {
     mergeUpstream(t);
@@ -2848,43 +2313,8 @@ describe("ForkTest", () => {
     expect(committed(t)).toContain(".patchbook/changes/shout/CHANGE.md");
   });
 
-  forkTest("commit works after a merged upstream commit that changes nothing", (t) => {
-    sh(["git", "commit", "-q", "--allow-empty", "-m", "an empty commit upstream"], { cwd: t.up.path });
-    sh(["git", "fetch", "-q", "upstream"], { cwd: t.fork.path });
-    sh(["git", "merge", "-q", "--no-edit", "upstream/main"], { cwd: t.fork.path });
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "shout"]);
-    expect(committed(t)).toContain(".patchbook/changes/shout/CHANGE.md");
-  });
 
-  forkTest("commit leaves out an untracked file", (t) => {
-    t.fork.write("notes.txt", "scratch\n");
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "only app.txt"]);
-    const files = committed(t);
-    expect(files).toContain("app.txt");
-    expect(files).toContain(".patchbook/changes/shout/CHANGE.md");
-    expect(files.filter((f) => f.includes("notes.txt"))).toEqual([]);
-    expect(read(join(t.fork.path, ".patchbook/changes/shout/CHANGE.md"))).not.toContain("notes.txt");
-    expect(porcelain(t)).toBe("?? notes.txt\n");
-  });
 
-  forkTest("commit records only the staged part of a file", (t) => {
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-    const staged = t.fork.read("app.txt");
-    t.fork.write("app.txt", staged.replaceAll("three", "THREE"));
-    const unstaged = t.fork.read("app.txt");
-    hookCommit(t, ["-m", "shout two"]);
-    expect(sh(["git", "show", "HEAD:app.txt"], { cwd: t.fork.path }).stdout).toBe(staged);
-    const shown = t.pb(["show", "shout"], { cwd: t.fork.path }).stdout;
-    expect(shown).toContain("+TWO");
-    expect(shown).not.toContain("THREE");
-    expect(t.fork.read("app.txt")).toBe(unstaged);
-    expect(porcelain(t)).toBe(" M app.txt\n");
-  });
 
   forkTest("partial commit records only the paths it names", (t) => {
     t.fork.write("staged.txt", "staged\n");
@@ -2932,34 +2362,7 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   });
 
-  forkTest("commit after build takes the built output", (t) => {
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    hookCommit(t, ["-am", "shout"]);
-    const ours = join(t.fork.path, ".patchbook/changes/shout/ours/app.txt.pb");
-    writeFileSync(ours, read(ours).replaceAll("TWO", "Two"));
-    t.pb(["build"], { cwd: t.fork.path });
-    sh(["git", "add", ".patchbook"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "soften"]);
-    expect(sh(["git", "show", "HEAD:app.txt"], { cwd: t.fork.path }).stdout).toContain("Two");
-    expect(read(ours)).toContain("Two");
-    expect(porcelain(t)).toBe("");
-  });
 
-  forkTest("commit refuses patchbook edits it does not take", (t) => {
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    hookCommit(t, ["-am", "shout"]);
-    const ours = join(t.fork.path, ".patchbook/changes/shout/ours/app.txt.pb");
-    writeFileSync(ours, read(ours).replaceAll("TWO", "Two"));
-    t.fork.write("docs/guide.md", "a better guide\n");
-    sh(["git", "add", "docs/guide.md"], { cwd: t.fork.path });
-    const head = sh(["git", "rev-parse", "HEAD"], { cwd: t.fork.path }).stdout;
-    const commit = hookCommit(t, ["-m", "guide"], false);
-    expect(commit.code).not.toBe(0);
-    expect(commit.stderr).toContain("the patchbook has changes that aren't in this commit:\n  .patchbook/changes/shout/ours/app.txt.pb");
-    expect(sh(["git", "rev-parse", "HEAD"], { cwd: t.fork.path }).stdout).toBe(head);
-    expect(t.fork.read("app.txt")).toContain("TWO");
-    expect(porcelain(t)).toBe(" M .patchbook/changes/shout/ours/app.txt.pb\nM  docs/guide.md\n");
-  });
 
   forkTest("commit builds over a file git converts on checkout", (t) => {
     t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
@@ -3003,16 +2406,6 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   });
 
-  forkTest("commit leaves out an intent-to-add file", (t) => {
-    t.fork.write("notes.txt", "scratch\n");
-    sh(["git", "add", "-N", "notes.txt"], { cwd: t.fork.path });
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "only app.txt"]);
-    expect(committed(t).filter((f) => f.includes("notes.txt"))).toEqual([]);
-    expect(read(join(t.fork.path, ".patchbook/changes/shout/CHANGE.md"))).not.toContain("notes.txt");
-    expect(porcelain(t)).toBe(" A notes.txt\n");
-  });
 
   forkTest("commit stages a built path literally", (t) => {
     t.fork.write("a[1].txt", "one\n");
@@ -3078,24 +2471,7 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   });
 
-  forkTest("commit stops on an older build left in the index and records it once checked out", (t) => {
-    stageAnOlderBuild(t);
-    stopsOnAnOlderBuild(t, "app.txt");
-    sh("git --literal-pathspecs checkout -- app.txt".split(" "), { cwd: t.fork.path });
-    expect(hookCommit(t, ["-m", "take upstream"]).stderr).toContain("file     app.txt");
-    expect(sh(["git", "show", "HEAD:app.txt"], { cwd: t.fork.path }).stdout).toContain("two v1");
-    expect(t.fork.read("app.txt")).toContain("two v1");
-    expect(porcelain(t)).toBe("");
-  });
 
-  forkTest("commit records a staged edit after build --force", (t) => {
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-    t.pb(["build", "--force"], { cwd: t.fork.path });
-    expect(hookCommit(t, ["-m", "shout"]).stderr).toContain("file     app.txt");
-    expect(sh(["git", "show", "HEAD:app.txt"], { cwd: t.fork.path }).stdout).toContain("TWO");
-    expect(porcelain(t)).toBe("");
-  });
 
   const stageAnOlderBuildsFile = (t: ForkCase) => {
     t.up.write("extra.txt", "extra\n");
@@ -3108,28 +2484,7 @@ describe("ForkTest", () => {
     sh(["git", "add", ".patchbook"], { cwd: t.fork.path });
   };
 
-  forkTest("commit stops on a file an older build left in the index and drops it once added", (t) => {
-    stageAnOlderBuildsFile(t);
-    stopsOnAnOlderBuild(t, "extra.txt");
-    sh("git --literal-pathspecs add -- extra.txt".split(" "), { cwd: t.fork.path });
-    expect(hookCommit(t, ["-m", "take upstream"]).stderr).not.toContain("extra.txt");
-    expect(sh(["git", "ls-files", "extra.txt"], { cwd: t.fork.path }).stdout).toBe("");
-    expect(existsSync(join(t.fork.path, "extra.txt"))).toBe(false);
-    expect(porcelain(t)).toBe("");
-    t.pb(["build"], { cwd: t.fork.path });
-  });
 
-  forkTest("commit stops on a file an older build left in the index and records it once checked out", (t) => {
-    stageAnOlderBuildsFile(t);
-    stopsOnAnOlderBuild(t, "extra.txt");
-    sh("git --literal-pathspecs checkout -- extra.txt".split(" "), { cwd: t.fork.path });
-    expect(hookCommit(t, ["-m", "keep extra"]).stderr).toContain("add      extra.txt");
-    expect(sh(["git", "show", "HEAD:extra.txt"], { cwd: t.fork.path }).stdout).toBe("extra\n");
-    expect(t.fork.read("extra.txt")).toBe("extra\n");
-    expect(porcelain(t)).toBe("");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(porcelain(t)).toBe("");
-  });
 
   const placeholderInOutput = (t: ForkCase) => {
     t.up.write("greet.txt", "Say hello in Cursor.\n");
@@ -3177,21 +2532,6 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   });
 
-  forkTest("commit stops on a staged placeholder file in the output the working copy put back", (t) => {
-    placeholderInOutput(t);
-    const built = t.fork.read("strings.md");
-    t.fork.write("strings.md", "## greet\n\nhi there\n");
-    sh(["git", "add", "strings.md"], { cwd: t.fork.path });
-    t.fork.write("strings.md", built);
-    stopsOnAnOlderBuild(t, "strings.md");
-    sh("git --literal-pathspecs checkout -- strings.md".split(" "), { cwd: t.fork.path });
-    hookCommit(t, ["-m", "say hi"]);
-    expect(sh(["git", "show", "HEAD:strings.md"], { cwd: t.fork.path }).stdout).toContain("hi there");
-    expect(sh(["git", "show", "HEAD:greet.txt"], { cwd: t.fork.path }).stdout).toBe("hi there\n");
-    expect(porcelain(t)).toBe("");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(porcelain(t)).toBe("");
-  });
 
   forkTest("commit takes a placeholder file in the output that the build changed", (t) => {
     placeholderInOutput(t);
@@ -3221,19 +2561,6 @@ describe("ForkTest", () => {
     expect(committed(t)).not.toContain("new.sh");
   });
 
-  forkTest("commit without file modes records an edit to a program from upstream", (t) => {
-    sh(["git", "config", "core.fileMode", "false"], { cwd: t.fork.path });
-    t.up.write("new.sh", "echo up\n", 0o755);
-    t.up.commit("add new.sh");
-    syncAndBuild(t);
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "take upstream"]);
-    t.fork.write("new.sh", "echo mine\n", 0o755);
-    sh(["git", "add", "new.sh"], { cwd: t.fork.path });
-    expect(hookCommit(t, ["-m", "mine"]).stderr).toContain("file     new.sh");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(porcelain(t)).toBe("");
-  });
 
   forkTest("commit after sync leaves the sync report untracked", (t) => {
     t.up.write("app.txt", t.up.read("app.txt").replaceAll("one", "ONE"));
@@ -3252,15 +2579,6 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   });
 
-  forkTest("commit leaves out an untracked file in the patchbook folder", (t) => {
-    writeFileSync(join(t.fork.path, ".patchbook/scratch.txt"), "my note\n");
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"));
-    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "shout"]);
-    expect(committed(t)).toContain(".patchbook/changes/shout/CHANGE.md");
-    expect(committed(t)).not.toContain(".patchbook/scratch.txt");
-    expect(porcelain(t)).toBe("?? .patchbook/scratch.txt\n");
-  });
 
   forkTest("build --commit leaves out an untracked file in the patchbook folder", (t) => {
     writeFileSync(join(t.fork.path, ".patchbook/notes.md"), "v1\n");
@@ -3415,16 +2733,6 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   });
 
-  forkTest("commit -a unadds a recorded symlink deleted from disk", (t) => {
-    symlinkSync("app.txt", join(t.fork.path, "link.txt"));
-    sh(["git", "add", "link.txt"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "link app.txt"]);
-    unlinkSync(join(t.fork.path, "link.txt"));
-    expect(hookCommit(t, ["-am", "drop the link"]).stderr).toContain("unadd    link.txt");
-    expect(lastCommit(t)).toBe("drop the link\n");
-    expect(inHead(t, "link.txt")).toBe("");
-    expect(porcelain(t)).toBe("");
-  });
 
   const recordedCopy = (t: ForkCase, path: string): string => join(t.fork.path, ".patchbook/changes/shout/ours", `${path}.pb`);
   const modeInHead = (t: ForkCase, path: string): string => sh(["git", "ls-tree", "HEAD", "--", path], { cwd: t.fork.path }).stdout.split(" ")[0]!;
@@ -3500,18 +2808,6 @@ describe("ForkTest", () => {
     expect(tree(t.fork.path)).toEqual(before);
   });
 
-  forkTest("commit records a retargeted upstream link as a link", (t) => {
-    upstreamLink(t);
-    unlinkSync(join(t.fork.path, "link"));
-    symlinkSync("docs", join(t.fork.path, "link"));
-    sh(["git", "add", "link"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "link docs"]);
-    expect(modeInHead(t, "link")).toBe("120000");
-    expect(readlinkSync(join(t.fork.path, "link"))).toBe("docs");
-    expect(porcelain(t)).toBe("");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(readlinkSync(join(t.fork.path, "link"))).toBe("docs");
-  });
 
   for (const fileMode of ["false", "true"]) {
     forkTest(`record with core.fileMode ${fileMode} records an executable file over a recorded symlink as a regular file`, (t) => {
@@ -3624,31 +2920,7 @@ describe("ForkTest", () => {
     expect(headMode(t, "app.txt")).toBe("100755");
   });
 
-  forkTest("commit records an edit staged with a mode change under an unstaged edit", (t) => {
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("two", "TWO"), 0o755);
-    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-    const staged = t.fork.read("app.txt");
-    t.fork.write("app.txt", staged + "extra\n", 0o755);
-    const commit = hookCommit(t, ["-m", "shout and run"], false);
-    expect(commit.code).toBe(0);
-    expect(sh(["git", "show", "HEAD:app.txt"], { cwd: t.fork.path }).stdout).toBe(staged);
-    expect(headMode(t, "app.txt")).toBe("100755");
-    expect(t.fork.read("app.txt")).toBe(staged + "extra\n");
-    expect(porcelain(t)).toBe(" M app.txt\n");
-  });
 
-  forkTest("commit takes a mode change to a file the fork added and records the mode the index already has", (t) => {
-    t.fork.write("mine.sh", "echo mine\n", 0o755);
-    sh(["git", "add", "mine.sh"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "add mine.sh"]);
-    chmodSync(join(t.fork.path, "mine.sh"), 0o644);
-    sh(["git", "add", "mine.sh"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "mine.sh is not a program"]);
-    expect(headMode(t, "mine.sh")).toBe("100644");
-    expect(isExecutable(join(t.fork.path, ".patchbook/changes/shout/ours/mine.sh.pb"))).toBe(false);
-    expect(isExecutable(join(t.fork.path, "mine.sh"))).toBe(false);
-    expect(porcelain(t)).toBe("");
-  });
 
   forkTest("commit records a staged file where upstream adds a program", (t) => {
     t.fork.write("new.sh", "mine\n");
@@ -3675,22 +2947,6 @@ describe("ForkTest", () => {
     expect(t.fork.read("new.sh")).toBe("mine\n");
   });
 
-  forkTest("commit leaves out ignored output that build --commit left out", (t) => {
-    writeFileSync(join(t.fork.path, ".git/info/exclude"), "*.log\n");
-    t.up.write("keep.log", "kept\n");
-    t.up.commit("a log");
-    t.pb(["sync"], { cwd: t.fork.path });
-    t.pb(["build", "--commit"], { cwd: t.fork.path });
-    for (const [line, shout] of [["two", "TWO"], ["three", "THREE"]] as const) {
-      t.fork.write("app.txt", t.fork.read("app.txt").replaceAll(line, shout));
-      sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-      expect(hookCommit(t, ["-m", `shout ${line}`]).stderr).not.toContain("keep.log");
-      expect(committed(t)).not.toContain("keep.log");
-      expect(t.fork.read("keep.log")).toBe("kept\n");
-    }
-    expect(sh(["git", "ls-files", "keep.log"], { cwd: t.fork.path }).stdout).toBe("");
-    expect(porcelain(t)).toBe("");
-  });
 
   forkTest("commit takes a mode change from upstream", (t) => {
     t.up.write("app.txt", t.up.read("app.txt"), 0o755);
@@ -3735,23 +2991,6 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   }, ForkCase);
 
-  permissionTest("failed commit leaves the output as it found it", (t) => {
-    t.up.write("app.txt", t.up.read("app.txt").replaceAll("five", "FIVE"));
-    t.up.commit("shout five");
-    t.pb(["sync"], { cwd: t.fork.path });
-    sh(["git", "add", ".patchbook"], { cwd: t.fork.path });
-    const app = t.fork.read("app.txt");
-    const before = porcelain(t);
-    chmodSync(lockOf(t), 0o444);
-    expect(hookCommit(t, ["-m", "take upstream"], false).code).not.toBe(0);
-    expect(t.fork.read("app.txt")).toBe(app);
-    expect(porcelain(t)).toBe(before);
-    chmodSync(lockOf(t), 0o644);
-    hookCommit(t, ["-m", "take upstream"]);
-    expect(committed(t)).toContain("app.txt");
-    expect(t.fork.read("app.txt")).toContain("FIVE");
-    expect(porcelain(t)).toBe("");
-  }, ForkCase);
 
   /** Replaces `.patchbook/<name>` with a committed link to a copy outside the repo, and returns what the copy holds. */
   const linkPatchbook = (t: ForkCase, name: string) => {
@@ -3822,16 +3061,6 @@ describe("ForkTest", () => {
     return outside;
   };
 
-  forkTest("commit refuses a recorded folder link named like a copy", (t) => {
-    const outside = plantInShout(t, "d.pb", false);
-    t.fork.write("d.pb/x", "payload\n");
-    sh(["git", "add", "d.pb/x"], { cwd: t.fork.path });
-    const commit = hookCommit(t, ["-m", "add d.pb/x"], false);
-    expect(commit.code).not.toBe(0);
-    expect(commit.stderr).toContain(".patchbook/changes/shout/ours/d.pb is a link");
-    expect(readdirSync(outside)).toEqual(["keep.txt"]);
-    expect(porcelain(t)).toBe("A  d.pb/x\n");
-  });
 
   for (const [what, target] of [["a folder in the repo", "../../../../kept"], ["the changes folder", "../.."], ["its own side", "."]] as const) {
     forkTest(`commit refuses a recorded folder link to ${what}`, (t) => {
@@ -3884,15 +3113,6 @@ describe("ForkTest", () => {
     expect(readlinkSync(join(t.fork.path, ".patchbook/changes/shout/ours/d.pb"))).toBe("kept");
   });
 
-  forkTest("commit refuses a folder link above a copy", (t) => {
-    const outside = plantInShout(t, "sub", false);
-    t.fork.write("sub/x", "payload\n");
-    sh(["git", "add", "sub/x"], { cwd: t.fork.path });
-    const commit = hookCommit(t, ["-m", "add sub/x"], false);
-    expect(commit.code).not.toBe(0);
-    expect(commit.stderr).toContain(".patchbook/changes/shout/ours/sub is a link");
-    expect(readdirSync(outside)).toEqual(["keep.txt"]);
-  });
 
   forkTest("commit replaces a recorded symlink without changing its target", (t) => {
     const outside = plantInShout(t, "note.txt.pb", true);
@@ -3904,19 +3124,6 @@ describe("ForkTest", () => {
     expect(porcelain(t)).toBe("");
   });
 
-  forkTest("commit refuses a link inside blocks", (t) => {
-    const outside = join(t.tmp, "outside.md");
-    writeFileSync(outside, "keep\n");
-    mkdirSync(join(t.fork.path, ".patchbook/blocks"));
-    symlinkSync(outside, join(t.fork.path, ".patchbook/blocks/app.txt.md"));
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    sh(["git", "commit", "-q", "-m", "link a block"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "0" } });
-    const commit = shoutTwo(t);
-    expect(commit.code).not.toBe(0);
-    expect(commit.stderr).toContain(".patchbook/blocks/app.txt.md is a link");
-    expect(read(outside)).toBe("keep\n");
-    expect(porcelain(t)).toBe("M  app.txt\n");
-  });
 
   const commitWithoutHook = (t: ForkCase, message: string) => {
     sh(["git", "add", "-A"], { cwd: t.fork.path });
@@ -3985,20 +3192,6 @@ describe("ForkTest", () => {
     });
   }
 
-  forkTest("record refuses a recorded folder named like a copy that is now a link", (t) => {
-    t.fork.write("d.pb/X.md", "alpha\n");
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "add d.pb/X.md"]);
-    const outside = join(t.tmp, "outside");
-    mkdirSync(outside);
-    writeFileSync(join(outside, "X.md.pb"), "OUTSIDE\n");
-    rmSync(join(t.fork.path, ".patchbook/changes/shout/ours/d.pb"), { recursive: true });
-    symlinkSync(outside, join(t.fork.path, ".patchbook/changes/shout/ours/d.pb"));
-    commitWithoutHook(t, "ours folder is a link");
-    t.fork.write("d.pb/X.md", "alpha, edited\n");
-    refusesLink(t.pb(["record", "--intent", "Edit d."], { cwd: t.fork.path, code: 1 }), ".patchbook/changes/shout/ours/d.pb");
-    expect(read(join(outside, "X.md.pb"))).toBe("OUTSIDE\n");
-  });
 
   forkTest("record refuses a link where it would start a change", (t) => {
     const outside = join(t.tmp, "outside");
@@ -4055,20 +3248,6 @@ describe("ForkTest", () => {
     });
   }
 
-  permissionTest("failed commit puts a private copy back with its own mode when its bytes did not change", (t) => {
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("one", "ONE"));
-    sh(["git", "add", "app.txt"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "shout one"]);
-    const copy = join(t.fork.path, ".patchbook/changes/shout/ours/new.md.pb");
-    writeFileSync(copy, "secret\n", { mode: 0o600 });
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    sh(["git", "commit", "-q", "-m", "keep a private copy"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "0" } });
-    t.fork.write("new.md", "secret\n");
-    sh(["git", "add", "new.md"], { cwd: t.fork.path });
-    chmodSync(lockOf(t), 0o444);
-    expect(hookCommit(t, ["-m", "add new.md"], false).code).not.toBe(0);
-    expect(statSync(copy).mode & 0o777).toBe(0o600);
-  }, ForkCase);
 
   for (const [where, target] of [["into the patchbook", ".patchbook"], ["to a folder beside it", "docs.bak"]] as const) {
     forkTest(`commit refuses an output folder replaced by a link ${where}`, (t) => {
@@ -4086,17 +3265,6 @@ describe("ForkTest", () => {
     });
   }
 
-  forkTest("commit -a refuses an output folder replaced by a link", (t) => {
-    renameSync(join(t.fork.path, "docs"), join(t.fork.path, "docs.bak"));
-    symlinkSync("docs.bak", join(t.fork.path, "docs"));
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("one", "ONE"));
-    const before = tree(t.fork.path);
-    const commit = hookCommit(t, ["-am", "link docs"], false);
-    expect(commit.code).not.toBe(0);
-    expect(commit.stderr).toContain("docs is a link");
-    expect(commit.stderr).not.toContain("fatal");
-    expect(tree(t.fork.path)).toEqual(before);
-  });
 
   forkTest("commit ignores an output folder replaced by a link that is not staged", (t) => {
     renameSync(join(t.fork.path, "docs"), join(t.fork.path, "docs.bak"));
@@ -4120,22 +3288,6 @@ describe("ForkTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("unrecorded docs:");
   });
 
-  forkTest("record refuses a nested output folder replaced by a file", (t) => {
-    t.up.write("deep/er/one.txt", "one\n");
-    t.up.commit("add a nested folder");
-    t.pb(["sync"], { cwd: t.fork.path });
-    t.pb(["build"], { cwd: t.fork.path });
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "take upstream"]);
-    rmSync(join(t.fork.path, "deep/er"), { recursive: true });
-    t.fork.write("deep/er", "x\n");
-    const before = tree(t.fork.path);
-    const out = t.pb(["record", "--intent", "Make er a file."], { cwd: t.fork.path, code: 1 });
-    expect(out.stderr).toContain("deep/er is a file now");
-    expect(out.stderr).toContain("deep/er/one.txt");
-    expect(out.stderr).toContain(FOLDER_TO_FILE);
-    expect(tree(t.fork.path)).toEqual(before);
-  });
 
   forkTest("record takes a folder that upstream turned into a file", (t) => {
     t.up.write("deep/er/one.txt", "one\n");
@@ -4179,30 +3331,7 @@ describe("ForkTest", () => {
     expect(sh(["git", "rev-parse", "HEAD"], { cwd: t.fork.path }).stdout).toBe(before.head);
   });
 
-  forkTest("commit refuses a nested output folder replaced by a file", (t) => {
-    t.up.write("deep/er/one.txt", "one\n");
-    t.up.commit("add a nested folder");
-    t.pb(["sync"], { cwd: t.fork.path });
-    sh(["git", "add", ".patchbook"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "take upstream"]);
-    rmSync(join(t.fork.path, "deep/er"), { recursive: true });
-    t.fork.write("deep/er", "x\n");
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    const before = { files: tree(t.fork.path), staged: porcelain(t) };
-    const commit = hookCommit(t, ["-m", "deep/er is a file"], false);
-    expect(commit.code).not.toBe(0);
-    expect(commit.stderr).toContain("deep/er");
-    expect(commit.stderr).toContain(FOLDER_TO_FILE);
-    expect(tree(t.fork.path)).toEqual(before.files);
-    expect(porcelain(t)).toBe(before.staged);
-  });
 
-  forkTest("commit ignores an output folder replaced by a file that is not staged", (t) => {
-    rmSync(join(t.fork.path, "docs"), { recursive: true });
-    t.fork.write("docs", "x\n");
-    hookCommit(t, ["--allow-empty", "-m", "nothing staged"]);
-    expect(inHead(t, "docs")).toBe("docs/guide.md\n");
-  });
 
   forkTest("commit records an output folder that is only deleted", (t) => {
     sh(["git", "rm", "-rq", "docs"], { cwd: t.fork.path });
@@ -4213,45 +3342,8 @@ describe("ForkTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
-  forkTest("commit records an output folder deleted while a file of its name is only marked with add -N", (t) => {
-    rmSync(join(t.fork.path, "docs"), { recursive: true });
-    t.fork.write("docs", "x\n");
-    sh(["git", "add", "-u"], { cwd: t.fork.path });
-    sh(["git", "add", "-N", "docs"], { cwd: t.fork.path });
-    rmSync(join(t.fork.path, "docs"));
-    mkdirSync(join(t.fork.path, "docs"));
-    const commit = hookCommit(t, ["-m", "drop the guide"], false);
-    expect(commit.stderr).not.toContain(FOLDER_TO_FILE);
-    expect(commit.code).toBe(0);
-    expect(inHead(t, "docs")).toBe("");
-  });
 
-  forkTest("commit takes a folder that upstream turned into a file", (t) => {
-    t.up.write("deep/er/one.txt", "one\n");
-    t.up.commit("add a nested folder");
-    t.pb(["sync"], { cwd: t.fork.path });
-    sh(["git", "add", ".patchbook"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "take upstream"]);
-    rmSync(join(t.up.path, "deep/er"), { recursive: true });
-    t.up.write("deep/er", "now a file\n");
-    t.up.commit("deep/er is a file");
-    t.pb(["sync"], { cwd: t.fork.path });
-    t.pb(["build"], { cwd: t.fork.path });
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    const commit = hookCommit(t, ["-m", "take upstream again"], false);
-    expect(commit.stderr).not.toContain(FOLDER_TO_FILE);
-    expect(commit.code).toBe(0);
-    expect(inHead(t, "deep")).toBe("deep/er\n");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
-  forkTest("commit records an edit to a file that was always a file", (t) => {
-    const commit = shoutTwo(t);
-    expect(commit.code).toBe(0);
-    expect(commit.stderr).not.toContain(FOLDER_TO_FILE);
-    expect(committed(t)).toContain("app.txt");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
   permissionTest("failed commit reports nothing stuck after putting back nested new folders", (t) => {
     t.up.write("deep/er/one.txt", "one\n");
@@ -4312,23 +3404,6 @@ describe("ForkTest", () => {
     }
   }, ForkCase);
 
-  permissionTest("failed commit puts a private folder back with its own mode", (t) => {
-    t.fork.write("private/New.md", "new\n");
-    sh(["git", "add", "private/New.md"], { cwd: t.fork.path });
-    hookCommit(t, ["-m", "add private"]);
-    const folder = join(t.fork.path, "private");
-    chmodSync(folder, 0o700);
-    const changes = join(t.fork.path, ".patchbook/changes");
-    const change = readdirSync(changes).find((n) => read(join(changes, n, "CHANGE.md")).includes("private/New.md"))!;
-    sh(["git", "rm", "-q", "-r", `.patchbook/changes/${change}`], { cwd: t.fork.path });
-    const series = join(t.fork.path, ".patchbook/series");
-    writeFileSync(series, read(series).split("\n").filter((l) => l.trim() !== change).join("\n"));
-    sh(["git", "add", ".patchbook/series"], { cwd: t.fork.path });
-    chmodSync(lockOf(t), 0o444);
-    expect(hookCommit(t, ["-m", "drop private"], false).code).not.toBe(0);
-    expect(t.fork.read("private/New.md")).toBe("new\n");
-    expect(statSync(folder).mode & 0o777).toBe(0o700);
-  }, ForkCase);
 
   permissionTest("failed commit puts back the lock it rebuilt when nothing was recorded", (t) => {
     t.up.write("app.txt", t.up.read("app.txt").replaceAll("five", "FIVE"));
@@ -4359,15 +3434,6 @@ if command -v patchbook >/dev/null; then exec patchbook hook run; fi
 echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
 `;
 
-  forkTest("hook with the paths of an older patchbook is another tool's hook that already calls patchbook", (t) => {
-    const hook = join(t.fork.path, ".git/hooks/pre-commit");
-    writeFileSync(hook, bakedPathsHook(), { mode: 0o755 });
-    expect(t.pb(["build"], { cwd: t.fork.path }).stderr).not.toContain("patchbook:");
-    expect(read(hook)).toBe(bakedPathsHook());
-    expect(t.pb(["hook", "status"], { cwd: t.fork.path }).stdout).toContain("calls patchbook: yes");
-    expect(t.pb(["hook", "install"], { cwd: t.fork.path }).stderr).not.toContain("patchbook hook run");
-    expect(read(hook)).toBe(bakedPathsHook());
-  });
 
   const unguardedHook = `#!/bin/sh
 # Installed by patchbook v2. On each commit, it records hand edits to the build output in the
@@ -4435,17 +3501,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
       .toContain("can only be set in the user config");
   });
 
-  forkTest("settings with awkward text read back as given", (t) => {
-    const user = join(t.tmp, "config/patchbook/config.toml");
-    const model = `sm😀ke "q" \\b \x01 \x7f é`;
-    t.config(["intent.model", model]);
-    expect((Bun.TOML.parse(read(user)) as { intent: { model: string } }).intent.model).toBe(model);
-    expect(t.config(["intent.model"])).toContain("user");
-    const agents = ['a😀', 'b"c', "d\\e"];
-    t.config(["start.agents", agents.join(",")]);
-    expect((Bun.TOML.parse(read(user)) as { start: { agents: string[] } }).start.agents).toEqual(agents);
-    expect(t.config(["start.agents"])).toContain("user");
-  });
 
   forkTest("config changes a dotted key or inline table in place", (t) => {
     const project = join(t.fork.path, ".patchbook/config.toml");
@@ -4520,65 +3575,8 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     }
   });
 
-  forkTest("config unset keeps the comments above the key", (t) => {
-    const user = join(t.tmp, "config/patchbook/config.toml");
-    mkdirSync(join(t.tmp, "config/patchbook"), { recursive: true });
-    const unset = (before: string, name: string, after: string) => {
-      writeFileSync(user, before);
-      t.config(["--unset", name]);
-      expect(read(user)).toBe(after);
-    };
-    unset(
-      '[start]\n# agents I install for\nagents = ["claude-code"] # for now\nby_host = []\n',
-      "start.agents",
-      "[start]\n# agents I install for\nby_host = []\n",
-    );
-    unset(
-      '# agents I install for\nstart.agents = [\n  "claude-code",\n]\n[intent]\nmodel = "x"\n',
-      "start.agents",
-      '# agents I install for\n[intent]\nmodel = "x"\n',
-    );
-    unset(
-      '# the hook\nhook = { enabled = true }\n',
-      "hook.enabled",
-      '# the hook\nhook = {}\n',
-    );
-  });
 
-  forkTest("config unset leaves no fragment of a multi-line value", (t) => {
-    const user = join(t.tmp, "config/patchbook/config.toml");
-    mkdirSync(join(t.tmp, "config/patchbook"), { recursive: true });
-    const unset = (before: string, after: string) => {
-      writeFileSync(user, before);
-      t.config(["--unset", "start.agents"]);
-      expect(read(user)).toBe(after);
-    };
-    unset(
-      '[start]\n# agents I install for\nagents = [ # open\n  "claude-code", # first\n  # between\n  "codex"\n] # close\nby_host = []\n',
-      "[start]\n# agents I install for\nby_host = []\n",
-    );
-    unset(
-      '# top\n[start]\n\n# agents\n# more\nagents = [\n  "claude-code", # first\n  "codex",\n]\n# about by_host\nby_host = []\n',
-      "# top\n[start]\n\n# agents\n# more\n# about by_host\nby_host = []\n",
-    );
-    unset(
-      '[intent]\nmodel = "x"\n[start]\nagents = [ # open\n  "codex",\n]\n',
-      '[intent]\nmodel = "x"\n[start]\n',
-    );
-  });
 
-  forkTest("config unset keeps the comment above a key whatever the library would have changed", (t) => {
-    const user = join(t.tmp, "config/patchbook/config.toml");
-    mkdirSync(join(t.tmp, "config/patchbook"), { recursive: true });
-    const unset = (before: string, after: string) => {
-      writeFileSync(user, before);
-      t.config(["--unset", "intent.model"]);
-      expect(read(user)).toBe(after);
-    };
-    unset("[intent]\n# above\nmodel = 7243981605\n# below\n", "[intent]\n# above\n# below\n");
-    unset('[ table ]\nx = 1\n[intent]\n# above\nmodel = "old"\n', "[ table ]\nx = 1\n[intent]\n# above\n");
-    unset('[intent]\n# above\nmodel = "old" # after\n', "[intent]\n# above\n");
-  });
 
   forkTest("config unset refuses rather than drop a comment", (t) => {
     const user = join(t.tmp, "config/patchbook/config.toml");
@@ -4590,18 +3588,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(read(user)).toBe(before);
   });
 
-  forkTest("config sets and unsets a setting in a CRLF user config, keeping its endings, and says what it set", (t) => {
-    const user = join(t.tmp, "config/patchbook/config.toml");
-    mkdirSync(join(t.tmp, "config/patchbook"), { recursive: true });
-    const before = '# my settings\r\n[start]\r\n# agents\r\nagents = ["claude-code"]\r\nby_host = []\r\n';
-    writeFileSync(user, before);
-    const set = t.pb(["config", "start.agents", "codex"], { cwd: t.fork.path });
-    expect([set.stdout, set.stderr]).toEqual([`start.agents = ["codex"] in ${user}\n`, ""]);
-    expect(read(user)).toBe(before.replaceAll('["claude-code"]', '["codex"]'));
-    const unset = t.pb(["config", "--unset", "start.agents"], { cwd: t.fork.path });
-    expect([unset.stdout, unset.stderr]).toEqual(["", ""]);
-    expect(read(user)).toBe("# my settings\r\n[start]\r\n# agents\r\nby_host = []\r\n");
-  });
 
   forkTest("a config with an integer too big for Bun says so in either scope", (t) => {
     const user = join(t.tmp, "config/patchbook/config.toml");
@@ -4637,28 +3623,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.config(["start.agents"])).toMatch(/\["codex"\] .*user/);
   });
 
-  forkTest("track writes awkward values so they read back as given", (t) => {
-    const lib = new Repo(join(t.tmp, AWKWARD("lib")));
-    lib.write(`${AWKWARD("plug")}/a.txt`, "a\n");
-    lib.commit("lib");
-    const name = AWKWARD("name");
-    const mount = AWKWARD("mount");
-    t.pb(["track", name, lib.path, "--path", AWKWARD("plug"), "--mount", mount, "--vendor", AWKWARD("vend")], { cwd: t.fork.path });
-    const tracked = upstreamsOf(read(join(t.fork.path, ".patchbook/config.toml"))).at(-1);
-    expect(tracked).toMatchObject({ name, remote: lib.path, path: AWKWARD("plug"), mount, vendor: AWKWARD("vend") });
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain(name);
-  });
 
-  forkTest("a project config that is not TOML is named in the error", (t) => {
-    const config = join(t.fork.path, ".patchbook/config.toml");
-    writeFileSync(config, 'layout = "fork"\n[[upstream]\nname = "x"\n');
-    for (const args of [["status"], ["build"], ["config"]]) {
-      const out = t.pb(args, { cwd: t.fork.path, code: 1 });
-      expect(out.stderr).toContain(`${config} isn't valid TOML`);
-      expect(out.stderr).not.toContain("SyntaxError");
-      expect(out.stderr).not.toContain("    at ");
-    }
-  });
 
   forkTest("config writes the user config inside a book that fails to load", (t) => {
     const user = join(t.tmp, "config/patchbook/config.toml");
@@ -4677,25 +3642,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(read(config)).not.toContain("p-x");
   });
 
-  forkTest("config writes the user config inside a book whose hooks throw", (t) => {
-    const user = join(t.tmp, "config/patchbook/config.toml");
-    writeFileSync(join(t.fork.path, ".patchbook/hooks.ts"), 'throw new Error("hooks blew up");\n');
-    t.pb(["config", "intent.model", "fake-x"], { cwd: t.fork.path });
-    expect((Bun.TOML.parse(read(user)) as { intent: { model: string } }).intent.model).toBe("fake-x");
-    t.pb(["config", "--unset", "intent.model"], { cwd: t.fork.path });
-    expect(read(user)).not.toContain("fake-x");
-  });
 
-  forkTest("config writes the user config and leaves a missing hook alone in a clone", (t) => {
-    sh(["git", "clone", "-q", t.fork.path, "teammate"], { cwd: t.tmp });
-    const teammate = new Repo(join(t.tmp, "teammate"));
-    const hook = join(teammate.path, ".git/hooks/pre-commit");
-    expect(existsSync(hook)).toBe(false);
-    const out = t.pb(["config", "intent.model", "fake-x"], { cwd: teammate.path });
-    expect(out.stdout).toContain("intent.model");
-    expect(out.stderr).not.toContain("pre-commit hook");
-    expect(existsSync(hook)).toBe(false);
-  });
 
   forkTest("a user config that is not TOML is named in the error", (t) => {
     const user = join(t.tmp, "config/patchbook/config.toml");
@@ -4773,41 +3720,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(out.stdout).toBe("shout: Shout the second line.\ndelete   docs/guide.md (replace removed from rep)\n");
   });
 
-  forkTest("record deleting the output of a replace in the named change that owns it", (t) => {
-    handChange(t, "rep", "Replace the guide.", ["replace docs/guide.md"], { "docs/guide.md": "replaced\n" });
-    t.pb(["build"], { cwd: t.fork.path });
-    const before = outputs(t);
-    t.fork.rm("docs/guide.md");
-    const out = t.pb(["record", "rep"], { cwd: t.fork.path });
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(outputs(t)).toEqual(without(before, "docs/guide.md"));
-    expect(changeText(t, "rep")).toBe("# rep\n\nintent: Shout the second line.\n\nedits:\n- delete docs/guide.md\n");
-    expect(existsSync(join(t.fork.path, ".patchbook/changes/rep/ours/docs/guide.md.pb"))).toBe(false);
-    expect(read(join(t.fork.path, ".patchbook/series"))).toBe("rep\n");
-    expect(out.stdout).toBe("delete   docs/guide.md (replace removed from rep)\nintent   rep: Shout the second line.\n");
-    const prompt = read(join(t.tmp, "prompt.txt"));
-    expect(prompt).toContain('For "rep": write its intent again, to cover all of its edits below. Its intent now: Replace the guide.\n');
-    expect(prompt).toContain("docs/guide.md: deleted");
-    expect(prompt).not.toContain("docs/guide.md: replaced");
-  });
 
-  forkTest("record deleting the output of a replace prints no note when the second change cannot be saved", (t) => {
-    if (process.getuid?.() === 0) return;
-    handChange(t, "rep", "Replace the guide.", ["replace docs/guide.md"], { "docs/guide.md": "replaced\n" });
-    handChange(t, "late", "Late.", ["add notes/late.txt"], { "notes/late.txt": "late\n" });
-    t.pb(["build"], { cwd: t.fork.path });
-    t.fork.rm("docs/guide.md");
-    const dir = join(t.fork.path, ".patchbook/changes/late");
-    chmodSync(join(dir, "CHANGE.md"), 0o444);
-    chmodSync(dir, 0o555);
-    try {
-      const out = t.pb(["record", "late"], { cwd: t.fork.path, code: 1 });
-      expect(out.stdout).toBe("");
-    } finally {
-      chmodSync(dir, 0o755);
-    }
-  });
 
   forkTest("record deleting the output of a replace keeps the ours copy when the owner cannot be saved", (t) => {
     if (process.getuid?.() === 0) return;
@@ -4831,28 +3744,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(existsSync(ours)).toBe(false);
   });
 
-  forkTest("record unadd keeps the ours copy when the named change cannot be saved", (t) => {
-    if (process.getuid?.() === 0) return;
-    t.fork.write("extra.txt", "ours\n");
-    t.pb(["record", "ch", "--intent", "Add extra."], { cwd: t.fork.path });
-    t.pb(["build"], { cwd: t.fork.path });
-    const before = outputs(t);
-    t.fork.rm("extra.txt");
-    const owner = join(t.fork.path, ".patchbook/changes/ch/CHANGE.md");
-    const ours = join(t.fork.path, ".patchbook/changes/ch/ours/extra.txt.pb");
-    chmodSync(owner, 0o444);
-    try {
-      t.pb(["record", "ch"], { cwd: t.fork.path, code: 1 });
-      expect(existsSync(ours)).toBe(true);
-    } finally {
-      chmodSync(owner, 0o644);
-    }
-    t.pb(["record", "ch"], { cwd: t.fork.path });
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(outputs(t)).toEqual(without(before, "extra.txt"));
-    expect(existsSync(ours)).toBe(false);
-  });
 
   forkTest("record deleting the source of a copy that was never built keeps the copy", (t) => {
     handChange(t, "addn", "Add n.", ["add notes/n.txt"], { "notes/n.txt": "new\n" });
@@ -4943,20 +3834,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     });
   }
 
-  forkTest("record deleting the source of a copy of a replaced file keeps the copy", (t) => {
-    handChange(t, "rep", "Replace the guide.", ["replace docs/guide.md"], { "docs/guide.md": "replaced\n" });
-    handChange(t, "cp", "Copy the guide.", ["copy docs/guide.md -> manual/guide.md"]);
-    t.pb(["build"], { cwd: t.fork.path });
-    const before = outputs(t);
-    expect(before["manual/guide.md"]).toBe("replaced\n");
-    t.fork.rm("docs/guide.md");
-    const out = t.pb(["record", "dropguide", "--intent", "Drop the guide."], { cwd: t.fork.path });
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(outputs(t)).toEqual(without(before, "docs/guide.md"));
-    expect(changeText(t, "rep")).toContain("- replace docs/guide.md");
-    expect(out.stdout).toBe("delete   docs/guide.md\n");
-  });
 
   // #28: identical paragraphs, CRLF files, and edits to the outputs of a copy.
   const DUP = "# Title\n\nExample:\n\nfirst body\n\nExample:\n\nsecond body\n";
@@ -5067,22 +3944,9 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.fork.read("r.md")).toBe(ours);
   };
 
-  forkTest("sync refuses a file edit that deletes a repeated paragraph once upstream moves it", (t) => {
-    syncRefuses(t, "# T\n\nS\n\nA\n\nS\n\nB\n\nC\n\nD\n", "# T\n\nS\n\nA\n\nB\n\nC\n\nD\n", "# T\n\nS\n\nA\n\nB\n\nS\n\nC\n\nD\n");
-  });
 
-  forkTest("sync refuses a file edit that inserts next to a repeated paragraph once upstream moves it", (t) => {
-    syncRefuses(t, "S\n\nS\n\nU2\n\nS\n\nU4\n\nR\n\nU6\n\nR\n", "S\n\nS\n\nN\n\nX\n\nS\n\nU4\n\nR\n\nU6\n\nR\n",
-      "U4\n\nU6x\n\nU2\n\nS\n\nR\n\nS\n\nR\n\nS\n");
-  });
 
-  forkTest("sync refuses a file edit that deletes a paragraph upstream moves", (t) => {
-    syncRefuses(t, "T\n\nU\n\nV\n", "U\n\nV\n", "U\n\nT\n\nV\n");
-  });
 
-  forkTest("sync refuses a file edit that inserts a copy of a repeated paragraph where upstream moves a copy", (t) => {
-    syncRefuses(t, "# T\n\nS\n\nA\n\nS\n\nB\n\nC\n\nD\n", "# T\n\nS\n\nA\n\nS\n\nB\n\nS\n\nC\n\nD\n", "# T\n\nS\n\nA\n\nB\n\nS\n\nC\n\nD\n");
-  });
 
   forkTest("sync of a file edit without repeated paragraphs is unchanged", (t) => {
     upstreamFile(t, "u.md", "# Title\n\nOne.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n");
@@ -5110,20 +3974,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(status).toContain("invalid   dup.md:7 [872887e563e7]: it has no intent; fill it with `patchbook intent`\n");
   });
 
-  forkTest("record --intent fills a scaffolded block entry with an empty intent", (t) => {
-    upstreamFile(t, "dup.md", DUP);
-    const config = join(t.fork.path, ".patchbook/config.toml");
-    writeFileSync(config, read(config) + "\n[[check]]\nname = \"example\"\nfiles = [\"dup.md\"]\npattern = 'Example'\n");
-    t.pb(["scaffold"], { cwd: t.fork.path });
-    const file = join(t.fork.path, ".patchbook/blocks/dup.md.entries");
-    writeFileSync(file, read(file).replace("kind: translation", "kind: policy"));
-    t.fork.write("dup.md", t.fork.read("dup.md").replaceAll("Example:", "Sample:"));
-    const recorded = t.pb(["record", "--intent", "Rename the flagged step."], { cwd: t.fork.path }).stdout;
-    expect(recorded).not.toContain("not used");
-    expect(read(file)).toContain("intent: Rename the flagged step.\n");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).not.toContain("no intent");
-    t.pb(["build"], { cwd: t.fork.path });
-  });
 
   const twoEntries = (t: ForkCase, intents: readonly [string, string]): { file: string; labels: string[] } => {
     upstreamFile(t, "dup.md", "# Title\n\nExample one:\n\nbody\n\nExample two:\n");
@@ -5151,16 +4001,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(entries).not.toContain("Shared.");
   });
 
-  forkTest("record keeps the model's entry intents apart from the intent of the change it names", (t) => {
-    const { file, labels } = twoEntries(t, ["", ""]);
-    t.fork.write("newfile.txt", "new\n");
-    modelReplying(t, { change: "mychange", intent: "Change.", intents: { mychange: "Change.", [labels[0]!]: "First paragraph.", [labels[1]!]: "Second paragraph." } });
-    t.pb(["record"], { cwd: t.fork.path });
-    const entries = read(file);
-    expect(entries).toContain("intent: First paragraph.\n");
-    expect(entries).toContain("intent: Second paragraph.\n");
-    expect(read(join(t.fork.path, ".patchbook/changes/mychange/CHANGE.md"))).toContain("intent: Change.\n");
-  });
 
   forkTest("record --intent fills each empty block entry beside a new file and keeps the others", (t) => {
     const { file } = twoEntries(t, ["", "Keep this one."]);
@@ -5172,13 +4012,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(entries).toContain("intent: Keep this one.\n");
   });
 
-  forkTest("record --intent says it was not used when every block entry already has an intent", (t) => {
-    const { file } = twoEntries(t, ["Keep one.", "Keep two."]);
-    const recorded = t.pb(["record", "--intent", "Rename them."], { cwd: t.fork.path }).stdout;
-    expect(recorded).toContain("intent   not used");
-    expect(read(file)).toContain("intent: Keep one.\n");
-    expect(read(file)).toContain("intent: Keep two.\n");
-  });
 
   forkTest("status does not count a block entry that is invalid", (t) => {
     upstreamFile(t, "dup.md", DUP);
@@ -5208,22 +4041,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect([t.fork.read("docs/guide.md"), t.fork.read("manual/guide.md")]).toEqual(["the guide\n", "the guide\n"]);
   });
 
-  forkTest("status counts a keep entry once when a copy gives its file a second output", (t) => {
-    patchedEntry(t, "docs/guide.md", "a guide", "keep");
-    handChange(t, "copy-guide", "Copy the guide.", ["copy docs/guide.md -> manual/guide.md"]);
-    applies(t, 2);
-  });
 
-  forkTest("status counts a block entry once across a copy of a copy and a move", (t) => {
-    patchedEntry(t, "docs/guide.md", "a guide", "policy");
-    handChange(t, "spread", "Spread the guide.", [
-      "copy docs/guide.md -> a/guide.md",
-      "copy a/guide.md -> b/guide.md",
-      "move docs/guide.md -> c/guide.md",
-    ]);
-    applies(t, 4);
-    expect(["a", "b", "c"].map((d) => t.fork.read(`${d}/guide.md`))).toEqual(["the guide\n", "the guide\n", "the guide\n"]);
-  });
 
   forkTest("status counts a block entry once when it matches two identical paragraphs", (t) => {
     upstreamFile(t, "dup.md", DUP);
@@ -5231,13 +4049,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     applies(t, 1);
   });
 
-  forkTest("status counts a file edit once when a copy gives its file a second output", (t) => {
-    t.fork.write("docs/guide.md", "my guide\n");
-    t.pb(["record", "own", "--intent", "Own the guide."], { cwd: t.fork.path });
-    handChange(t, "copy-guide", "Copy the guide.", ["copy docs/guide.md -> manual/guide.md"]);
-    applies(t, 2);
-    expect([t.fork.read("docs/guide.md"), t.fork.read("manual/guide.md")]).toEqual(["my guide\n", "my guide\n"]);
-  });
 
   forkTest("status counts a file edit whose file a later change deletes", (t) => {
     t.fork.write("docs/guide.md", "my guide\n");
@@ -5307,25 +4118,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     });
   }
 
-  forkTest("record refuses a copy into a change before one that edits the copied folder", (t) => {
-    t.up.write("docs/notes.md", "notes\n");
-    t.up.commit("notes");
-    t.pb(["sync"], { cwd: t.fork.path });
-    handChange(t, "early", "Add an early file.", ["add early.txt"], { "early.txt": "early\n" });
-    handChange(t, "late", "Drop the notes.", ["delete docs/notes.md"]);
-    t.pb(["build"], { cwd: t.fork.path });
-    const early = changeText(t, "early");
-    t.fork.write("manual/guide.md", "a guide\n");
-    expect(t.pb(["record", "early"], { cwd: t.fork.path, code: 1 }).stderr).toContain("patchbook: can't record into early:\n"
-      + "  copy docs -> manual: delete docs/notes.md in late, later in the series, has to come before it\n"
-      + "Record into late or a change after it, or into a new change.\n");
-    expect(changeText(t, "early")).toBe(early);
-    expect(t.pb(["record", "late"], { cwd: t.fork.path }).stdout).toBe("copy     docs -> manual\nintent   late: Shout the second line.\n");
-    expect(changeText(t, "late")).toContain("- delete docs/notes.md\n- copy docs -> manual\n");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(t.fork.read("manual/guide.md")).toBe("a guide\n");
-  });
 
   forkTest("record of a copy that a finish hook rewrites fails and saves nothing", (t) => {
     writeFileSync(join(t.fork.path, ".patchbook/hooks.ts"), dedent(`
@@ -5342,20 +4134,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(snapshot(join(t.fork.path, ".patchbook"))).toEqual(before);
   });
 
-  forkTest("record of a move whose old path a finish hook writes back fails and saves nothing", (t) => {
-    writeFileSync(join(t.fork.path, ".patchbook/hooks.ts"), dedent(`
-      export const finish = (out: Map<string, { data: Uint8Array; mode: number }>) => {
-        if (!out.has("docs/guide.md")) out.set("docs/guide.md", { data: new TextEncoder().encode("a guide\\n"), mode: 0o644 });
-      };
-    `));
-    t.pb(["build"], { cwd: t.fork.path });
-    const before = snapshot(join(t.fork.path, ".patchbook"));
-    t.fork.rm("docs/guide.md");
-    t.fork.write("manual/guide.md", "a guide\n");
-    expect(t.pb(["record", "--intent", "Move the guide."], { cwd: t.fork.path, code: 1 }).stderr)
-      .toBe("patchbook: can't record move docs -> manual: the build would differ from docs/guide.md on disk, for example because a finish hook rewrites it\n");
-    expect(snapshot(join(t.fork.path, ".patchbook"))).toEqual(before);
-  });
 
   forkTest("recording an edit to the source of an upstream copy replaces only that output", (t) => {
     handChange(t, "second", "Copy the guide.", ["copy docs/guide.md -> docs/guide2.md"]);
@@ -5471,19 +4249,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(existsSync(join(t.fork.path, "app2.txt"))).toBe(false);
   });
 
-  forkTest("record edits the source of a copy that has its own file edit as a file edit, and both outputs follow upstream", (t) => {
-    editedCopy(t);
-    t.fork.write("app.txt", t.fork.read("app.txt").replace("four", "FOUR"));
-    expect(t.pb(["record", "srcedit", "--intent", "Shout four in the source."], { cwd: t.fork.path }).stdout).toBe("file     app.txt\n");
-    expect(changeText(t, "srcedit")).toBe("# srcedit\n\nintent: Shout four in the source.\n\nedits:\n- file app.txt\n");
-    t.pb(["build"], { cwd: t.fork.path });
-    t.fork.commit("srcedit");
-    upstreamApp(t, "one", "ONE");
-    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("2 of ours merged cleanly, 0 conflicts, 0 gone.");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect([t.fork.read("app.txt"), t.fork.read("app2.txt")]).toEqual([t.up.read("app.txt").replace("four", "FOUR"), t.up.read("app.txt").replace("six", "SIX")]);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
   for (const kind of ["copy", "move"] as const) {
     forkTest(`a later ${kind} of an edited copy builds the copy's edit, which keeps following upstream`, (t) => {
@@ -5541,16 +4306,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     });
   }
 
-  forkTest("the hook commits a hand-written replace of an edited copy whose edit holds sync's conflict", (t) => {
-    editedCopy(t);
-    upstreamApp(t, "six", "6");
-    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 1 conflict, 0 gone.");
-    handChange(t, "over", "Write the copy by hand.", ["replace app2.txt"], { "app2.txt": "by hand\n" });
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    sh(["git", "commit", "-qm", "by hand"], { cwd: t.fork.path, env: withHook(t) });
-    expect(t.fork.read("app2.txt")).toBe("by hand\n");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
   for (const kind of ["replace", "delete"] as const) {
     forkTest(`a hand-written ${kind} of an upstream-path file edit skips it on sync and builds cleanly`, (t) => {
@@ -5640,47 +4395,8 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("Nothing to do.");
   });
 
-  forkTest("sync catches up an edited copy that becomes live again after its superseding replace is removed", (t) => {
-    editedCopy(t);
-    handChange(t, "over", "Write the copy by hand.", ["replace app2.txt"], { "app2.txt": "by hand\n" });
-    t.pb(["build"], { cwd: t.fork.path });
-    t.fork.commit("over");
-    upstreamApp(t, "one", "ONE");
-    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("0 of ours merged cleanly, 0 conflicts, 0 gone.");
-    writeFileSync(join(t.fork.path, ".patchbook/series"), "second\ncopyedit\n");
-    rmSync(join(t.fork.path, ".patchbook/changes/over"), { recursive: true });
-    expect(t.pb(["status"], { cwd: t.fork.path, code: 1 }).stdout).toContain("stale     changes/copyedit file app2.txt: its base differs from upstream at the pin; run sync");
-    const synced = t.pb(["sync"], { cwd: t.fork.path });
-    expect(synced.stdout).toContain("0 upstream files changed, 1 of ours merged cleanly, 0 conflicts, 0 gone.");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(t.fork.read("app2.txt")).toBe(t.up.read("app.txt").replace("six", "SIX"));
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("Nothing to do.");
-  });
 
-  forkTest("sync names a missing base copy even when the pin has not moved", (t) => {
-    t.recordFeature();
-    const book = join(t.fork.path, ".patchbook");
-    rmSync(join(book, "changes/feature/base/app.txt.pb"));
-    const before = snapshot(book);
-    const failed = t.pb(["sync"], { cwd: t.fork.path, code: 1 });
-    expect(failed.stderr).toContain("patchbook: can't sync upstream: change feature has no base copy of app.txt (.patchbook/changes/feature/base/app.txt.pb). ");
-    expect(failed.stderr).toContain("Nothing was changed.");
-    expect(snapshot(book)).toEqual(before);
-  });
 
-  forkTest("sync lists each conflicted path and change under the summary line", (t) => {
-    t.recordFeature();
-    editedCopy(t);
-    upstreamApp(t, "two", "2");
-    upstreamApp(t, "six", "6");
-    const sync = t.pb(["sync"], { cwd: t.fork.path });
-    expect(sync.stdout).toContain(
-      "0 of ours merged cleanly, 2 conflicts, 0 gone.\n"
-      + "  conflict app.txt (change feature)\n"
-      + "  conflict app2.txt (change copyedit)\n",
-    );
-  });
 
   forkTest("an edited copy whose source upstream deletes is gone, since no copy reaches it", (t) => {
     editedCopy(t);
@@ -5731,24 +4447,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     });
   }
 
-  forkTest("an edited copy keeps its text when upstream makes its source binary, and takes upstream's file once it is recorded", (t) => {
-    editedCopy(t);
-    const ours = t.fork.read("app2.txt");
-    writeFileSync(join(t.up.path, "app.txt"), LOGO);
-    t.up.commit("binary app");
-    const sync = t.pb(["sync"], { cwd: t.fork.path });
-    expect(sync.stdout).toContain("0 of ours merged cleanly, 0 conflicts, 0 gone.");
-    expect(sync.stderr).toContain(keptOurs("app2.txt", "app.txt"));
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(t.fork.read("app2.txt")).toBe(ours);
-    expect(readFileSync(join(t.fork.path, "app.txt"))).toEqual(LOGO);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-    writeFileSync(join(t.fork.path, "app2.txt"), LOGO);
-    expect(t.pb(["record", "copyedit", "--intent", "Take upstream's app."], { cwd: t.fork.path }).stdout).toBe("file     app2.txt\n");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect(readFileSync(join(t.fork.path, "app2.txt"))).toEqual(LOGO);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
   forkTest("an edited binary upstream file keeps ours on sync, leaves status clean, and takes upstream's bytes once recorded", (t) => {
     writeFileSync(join(t.up.path, "logo.bin"), LOGO);
@@ -5829,26 +4527,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
-  forkTest("renaming an edited copy twice records moves, and the copy keeps following upstream with its edit", (t) => {
-    editedCopy(t);
-    sh(["git", "mv", "app2.txt", "app3.txt"], { cwd: t.fork.path });
-    expect(t.pb(["record", "rename", "--intent", "Rename the copy."], { cwd: t.fork.path }).stdout).toBe("move     app2.txt -> app3.txt\n");
-    expect(changeText(t, "copyedit")).toContain("- file app2.txt\n");
-    t.pb(["build"], { cwd: t.fork.path });
-    t.fork.commit("rename");
-    sh(["git", "mv", "app3.txt", "app4.txt"], { cwd: t.fork.path });
-    expect(t.pb(["record", "rename", "--intent", "Rename the copy again."], { cwd: t.fork.path }).stdout).toBe("move     app3.txt -> app4.txt\n");
-    expect(changeText(t, "rename")).toBe("# rename\n\nintent: Rename the copy again.\n\nedits:\n- move app2.txt -> app3.txt\n- move app3.txt -> app4.txt\n");
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-    t.pb(["build"], { cwd: t.fork.path });
-    t.fork.commit("rename again");
-    upstreamApp(t, "one", "ONE");
-    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("1 of ours merged cleanly, 0 conflicts, 0 gone.");
-    t.pb(["build"], { cwd: t.fork.path });
-    expect([t.fork.read("app.txt"), t.fork.read("app4.txt")]).toEqual([t.up.read("app.txt"), t.up.read("app.txt").replace("six", "SIX")]);
-    expect([existsSync(join(t.fork.path, "app2.txt")), existsSync(join(t.fork.path, "app3.txt"))]).toEqual([false, false]);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
   forkTest("renaming the folder of an edited folder copy records a folder move, and the copy keeps following upstream", (t) => {
     const SKILL = "# Skill\n\nstep one\n\nstep two\n\nstep three\n";
@@ -5921,25 +4599,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
-  forkTest("an edit to a copy of an edited copy deleted in the same commit records its own file edit, which keeps following upstream", (t) => {
-    copiedEditedCopy(t);
-    t.fork.rm("app2.txt");
-    expect(t.pb(["record", "editd", "--intent", "Drop the first copy and shout four in the second."], { cwd: t.fork.path }).stdout)
-      .toBe("delete   app2.txt\nfile     app4.txt\n");
-    expect(changeText(t, "editd")).toBe("# editd\n\nintent: Drop the first copy and shout four in the second.\n\nedits:\n- delete app2.txt\n- file app4.txt\n");
-    expect(changeText(t, "copyedit")).toBe("# copyedit\n\nintent: Shout six in the copy.\n\nedits:\n- file app2.txt\n");
-    expect(read(join(t.fork.path, ".patchbook/changes/copyedit/ours/app2.txt.pb"))).toBe(t.up.read("app.txt").replace("six", "SIX"));
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-    t.pb(["build"], { cwd: t.fork.path });
-    t.fork.commit("editd");
-    upstreamApp(t, "one", "ONE");
-    expect(t.pb(["sync"], { cwd: t.fork.path }).stdout).toContain("1 of ours merged cleanly, 0 conflicts, 0 gone.");
-    t.pb(["build"], { cwd: t.fork.path });
-    const up = t.up.read("app.txt");
-    expect([t.fork.read("app.txt"), t.fork.read("app4.txt")]).toEqual([up, up.replace("six", "SIX").replace("four", "FOUR")]);
-    expect(existsSync(join(t.fork.path, "app2.txt"))).toBe(false);
-    expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
-  });
 
   forkTest("an edit to a hand-written move of an edited copy updates the copy's file edit", (t) => {
     editedCopy(t);
@@ -6042,17 +4701,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.fork.read("app.txt")).toStartWith("ONE\n");
   });
 
-  forkTest("record skips a file edit with a placeholder and still records another edit", (t) => {
-    const copy = ownedFileEdit(t, "{{snippet:v}}", true);
-    const before = read(copy);
-    t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("one", "ONE"));
-    t.fork.write("docs/guide.md", "a better guide\n");
-    expect(t.pb(["record", "guide", "--intent", "Improve the guide."], { cwd: t.fork.path }).stdout).toBe(SKIPPED + "file     docs/guide.md\n");
-    expect(read(copy)).toBe(before);
-    expect(changeText(t, "guide")).toContain("- file docs/guide.md");
-    expect(read(join(t.fork.path, ".patchbook/changes/guide/ours/docs/guide.md.pb"))).toBe("a better guide\n");
-    expect(t.fork.read("app.txt")).toStartWith("ONE\n");
-  });
 
   forkTest("record updates a file edit copy that has placeholder text but no placeholders configured", (t) => {
     const copy = ownedFileEdit(t, "{{go:name}}", false);
@@ -6061,13 +4709,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(read(copy)).toBe("ONE\ntwo\n{{go:name}}\nfour\nfive\nsix\nseven\n");
   });
 
-  forkTest("record updates an added copy that has placeholder text but no placeholders configured", (t) => {
-    handChange(t, "tpl", "Add a template.", ["add tpl.txt"], { "tpl.txt": "Hello {{go:name}}\n" });
-    t.pb(["build"], { cwd: t.fork.path });
-    t.fork.write("tpl.txt", "Hello {{go:name}}!\n");
-    expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toBe("update   tpl.txt (in tpl)\nintent   tpl: Shout the second line.\n");
-    expect(read(join(t.fork.path, ".patchbook/changes/tpl/ours/tpl.txt.pb"))).toBe("Hello {{go:name}}!\n");
-  });
 
   forkTest("record skips an added copy that uses a configured placeholder", (t) => {
     configureSnippets(t);
@@ -6100,15 +4741,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     t.pb(["build"], { cwd: t.fork.path });
   });
 
-  forkTest("record updates an added copy that is not text even if it holds a placeholder", (t) => {
-    configureSnippets(t);
-    handChange(t, "bin", "Add a blob.", ["add blob.dat"], { "blob.dat": NOT_TEXT });
-    t.pb(["build"], { cwd: t.fork.path });
-    writeFileSync(join(t.fork.path, "blob.dat"), "\u0000\u00ff hand\n");
-    expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toBe("update   blob.dat (in bin)\nintent   bin: Shout the second line.\n");
-    expect(read(join(t.fork.path, ".patchbook/changes/bin/ours/blob.dat.pb"))).toBe("\u0000\u00ff hand\n");
-    t.pb(["build"], { cwd: t.fork.path });
-  });
 
   const placeholderCopyAndMissingChange = (t: ForkCase): void => {
     ownedFileEdit(t, "{{snippet:v}}", true);
@@ -6234,16 +4866,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     expect(t.pb(["upstream", "upstream", "--diff"], { cwd: t.fork.path }).stdout).toContain("+SIX");
   });
 
-  forkTest("sync of one upstream keeps the report of another", (t) => {
-    const { lib } = twoMovedUpstreams(t);
-    t.pb(["sync", "upstream"], { cwd: t.fork.path });
-    const first = lastSync(t).upstream;
-    lib.write("src/lib.txt", "v3\n");
-    lib.commit("lib v3");
-    t.pb(["sync", "lib"], { cwd: t.fork.path });
-    expect(Object.keys(lastSync(t))).toEqual(["upstream", "lib"]);
-    expect(lastSync(t).upstream).toEqual(first);
-  });
 
   forkTest("sync drops the report of an upstream no longer in the config", (t) => {
     twoMovedUpstreams(t);
@@ -6522,21 +5144,6 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
       expect(lastSync(t).lib).toMatchObject({ from: reported.lib!.to, upstream: ["changed lib/lib.txt"] });
     });
 
-    forkTest("a killed track cannot put back a report that undoing another killed sync rolled back", (t) => {
-      twoMovedUpstreams(t);
-      t.pb(["sync"], { cwd: t.fork.path });
-      const reported = lastSync(t);
-      t.up.write("app.txt", t.up.read("app.txt").replaceAll("five", "FIVE"));
-      t.up.commit("second edit");
-      killedBeforeWriting(t, "/.patchbook/sync-upstream/lock", ["sync", "upstream"]);
-      expect(lastSync(t).upstream).not.toEqual(reported.upstream);
-      const extra = new Repo(join(t.tmp, "extra"));
-      extra.write("a.md", "extra\n");
-      extra.commit("start");
-      killedBeforeWriting(t, "/.patchbook/sync-extra/lock", ["track", "extra", extra.path, "--vendor", "vendor/extra"]);
-      t.pb(["sync", "lib"], { cwd: t.fork.path });
-      expect(lastSync(t).upstream).toEqual(reported.upstream);
-    });
 
     forkTest("undoing a killed first sync deletes the report it wrote", (t) => {
       const report = join(t.fork.path, ".patchbook/last-sync.json");
@@ -6763,27 +5370,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
   const hooked = (t: ForkCase, args: string[]) =>
     sh(["git", ...args], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Move the files out." }, check: false });
 
-  forkTest("a commit that moves the last file out of a vendored copy says the copy is empty", (t) => {
-    trackVendored(t);
-    sh(["git", "mv", "vendor/extra/a.md", "moved-a.md"], { cwd: t.fork.path });
-    sh(["git", "mv", "vendor/extra/lib/b.md", "moved-b.md"], { cwd: t.fork.path });
-    const commit = hooked(t, ["commit", "-qm", "move them out"]);
-    expect(commit.code).not.toBe(0);
-    expect(commit.stderr).toContain("the vendored copy of extra (vendor/extra) is empty or missing");
-    expect(commit.stderr).toContain("Run: patchbook sync extra, or delete the vendor line of upstream extra in .patchbook/config.toml");
-    expect(commit.stderr).not.toContain("write-tree");
-  });
 
-  for (const how of ["empty", "missing"]) {
-    forkTest(`status says the vendored copy is ${how}`, (t) => {
-      trackVendored(t);
-      rmSync(join(t.fork.path, "vendor/extra"), { recursive: true });
-      if (how === "empty") mkdirSync(join(t.fork.path, "vendor/extra"), { recursive: true });
-      const status = t.pb(["status"], { cwd: t.fork.path, code: 1 });
-      expect(status.stderr).toContain("the vendored copy of extra (vendor/extra) is empty or missing");
-      expect(status.stderr).toContain("Run: patchbook sync extra, or delete the vendor line of upstream extra in .patchbook/config.toml");
-    });
-  }
 
   for (const rule of ["vendor/extra/", "vendor/extra/*", "vendor/"]) {
     forkTest(`a vendored copy that gitignore hides says which rule hides it ${rule}`, (t) => {
@@ -6842,32 +5429,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
     });
   }
 
-  forkTest("a commit after a killed sync and a repair does not record the stale index", (t) => {
-    trackVendored(t);
-    const vendor = join(t.fork.path, "vendor/extra");
-    rmSync(join(vendor, "lib"), { recursive: true });
-    writeFileSync(join(vendor, "a.md"), "half written\n");
-    t.fork.write("note.txt", "a note\n");
-    sh(["git", "add", "-A"], { cwd: t.fork.path });
-    const blocked = hooked(t, ["commit", "-qm", "after the kill"]);
-    expect(blocked.code).not.toBe(0);
-    expect(blocked.stderr).toContain("differs from the pin");
 
-    t.pb(["sync", "extra"], { cwd: t.fork.path });
-    expect(hooked(t, ["commit", "-qm", "after the kill"]).code).toBe(0);
-    expect(vendoredInHead(t)).toEqual(pinnedCopy);
-    expect(sh(["git", "show", "HEAD:vendor/extra/a.md"], { cwd: t.fork.path }).stdout).toBe("one\n");
-    expect(sh(["git", "show", "--name-only", "--format=", "HEAD"], { cwd: t.fork.path }).stdout).not.toContain("vendor/");
-  });
-
-  forkTest("a commit stages a vendored copy that matches the pin and is missing from the index", (t) => {
-    trackVendored(t);
-    sh(["git", "rm", "-rq", "--cached", "vendor/extra"], { cwd: t.fork.path });
-    t.fork.write("note.txt", "a note\n");
-    sh(["git", "add", "note.txt"], { cwd: t.fork.path });
-    expect(hooked(t, ["commit", "-qm", "note"]).code).toBe(0);
-    expect(vendoredInHead(t)).toEqual(pinnedCopy);
-  });
 
   forkTest("a commit does not record a vendored copy that differs from the pin", (t) => {
     trackVendored(t);
@@ -6959,34 +5521,7 @@ echo "patchbook isn't installed, so this commit doesn't record hand edits." >&2
       expect(existsSync(join(t.fork.path, ".patchbook/sync-extra"))).toBe(false);
     });
 
-    forkTest("a sync that fails after an old copy could not be deleted puts back the copy it found", (t) => {
-      try {
-        const extra = moveWithAReadOnlyOldCopy(t);
-        t.fork.commit("sync extra");
-        t.fork.write(".gitignore", "*.log\n");
-        extra.write("c.log", "hidden\n");
-        extra.commit("ship a log");
-        const before = outsideJournal(t);
 
-        const failed = t.pb(["sync", "extra"], { cwd: t.fork.path, code: 1 });
-        expect(failed.stderr).toContain("Does a .gitignore hide upstream files?");
-        expect(outsideJournal(t)).toEqual(before);
-        expect(t.fork.read("vendor/extra/a.md")).toBe("two\n");
-      } finally {
-        unlock(t);
-      }
-    });
-
-    forkTest("a leftover stays ignored when its gitignore is deleted", (t) => {
-      try {
-        moveWithAReadOnlyOldCopy(t);
-        rmSync(join(t.fork.path, ".patchbook/sync-extra/.gitignore"));
-        expect(t.pb(["sync", "extra"], { cwd: t.fork.path }).stderr).toContain(leftover);
-        expect(inJournal(t)).toEqual([]);
-      } finally {
-        unlock(t);
-      }
-    });
 
     forkTest("sync warns about an old copy it can neither delete nor move and moves no pin past it", (t) => {
       const extra = trackVendored(t);

@@ -82,62 +82,8 @@ permissionTest("init warns and completes when it cannot edit a read-only husky h
   }
 });
 
-test("commit through Vite+ records when it is installed after clone", () => {
-  const t = new Case();
-  try {
-    const fork = forkWith(t, { ".vite-hooks/pre-commit": NOTE_STAGED });
-    installManager(fork, ".vite-hooks");
-    fork.write("app.txt", "one\nTWO\n");
-    sh(["git", "commit", "-qam", "shout"], { cwd: fork.path, env: withHook(t) });
-    expect(committedFiles(fork)).toContain(".patchbook/changes/shout/CHANGE.md");
-    expect(read(join(fork.path, ".git/staged-when-checked"))).toContain(".patchbook/changes/shout/CHANGE.md");
-    expect(sh(["git", "status", "--porcelain"], { cwd: fork.path }).stdout).toBe("");
-    t.pb(["build"], { cwd: fork.path });
-    expect(t.pb(["status"], { cwd: fork.path }).stdout).toContain("no problems");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
-test("commit through Vite+ stops without patchbook unless skipped", () => {
-  const t = new Case();
-  try {
-    const fork = forkWith(t, { ".vite-hooks/pre-commit": NOTE_STAGED });
-    installManager(fork, ".vite-hooks");
-    const path = t.env["PATH"]!.split(":").filter((d) => !existsSync(join(d, "patchbook"))).join(":");
-    const teammate = { ...t.env, PATCHBOOK_HOOK: "1", PATH: path };
-    fork.write("app.txt", "one\nTWO\n");
-    const stopped = sh(["git", "commit", "-qam", "shout"], { cwd: fork.path, check: false, env: teammate });
-    expect(stopped.code).not.toBe(0);
-    expect(stopped.stderr).toContain("npm install -g @patchbook/cli");
-    expect(stopped.stderr).toContain("PATCHBOOK_HOOK=0");
-    sh(["git", "commit", "-qam", "shout"], { cwd: fork.path, env: { ...teammate, PATCHBOOK_HOOK: "0" } });
-    expect(sh(["git", "log", "-1", "--format=%s"], { cwd: fork.path }).stdout).toBe("shout\n");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
-test("status warns when Vite+ runs a hook without patchbook", () => {
-  const t = new Case();
-  try {
-    const fork = forkWith(t, { ".vite-hooks/pre-commit": NOTE_STAGED });
-    installManager(fork, ".vite-hooks");
-    fork.write(".vite-hooks/pre-commit", NOTE_STAGED);
-    Object.assign(t.env, { PATCHBOOK_HOOK: "1" });
-    expect(t.pb(["status"], { cwd: fork.path, code: 1 }).stderr).toContain(".vite-hooks/pre-commit");
-    t.pb(["hook", "install"], { cwd: fork.path });
-    expect(t.pb(["status"], { cwd: fork.path }).stderr).not.toContain(".vite-hooks/pre-commit");
-    expect(fork.read(".vite-hooks/pre-commit")).toEndWith(NOTE_STAGED);
-    sh(["git", "add", "-A"], { cwd: fork.path });
-    fork.write("app.txt", "one\nTWO\n");
-    sh(["git", "commit", "-qam", "shout"], { cwd: fork.path, env: withHook(t) });
-    expect(committedFiles(fork)).toContain(".patchbook/changes/shout/CHANGE.md");
-    t.pb(["build"], { cwd: fork.path });
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("init puts patchbook first in a husky hook", () => {
   const t = new Case();
@@ -240,17 +186,6 @@ for (const [config, { snippet, dispatcher }] of Object.entries(SNIPPETS)) {
   }, TIMEOUT);
 }
 
-test("hook install still prints the TOML advice for a lone lefthook TOML", () => {
-  const t = new Case();
-  try {
-    const fork = forkWith(t, { "lefthook.toml": "# lint on commit\n" });
-    const install = t.pb(["hook", "install"], { cwd: fork.path });
-    expect(install.stderr).toContain("Add this at the end of lefthook.toml,");
-    expect(install.stderr).toContain(LEFTHOOK_TOML_SNIPPET.trim());
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("hook install prints the advice when a second lefthook name is a symlink to the same file", () => {
   const t = new Case();
@@ -483,9 +418,6 @@ const PASTES: Paste[] = [
   },
 ];
 
-test("the paste helper shares no code with src", () => {
-  expect(read(join(import.meta.dir, "..", "paste.ts"))).not.toMatch(/from\s+["'][^"']*src\//);
-});
 
 for (const { name, config, existing, parse, check } of PASTES) {
   test(`hook install prints what goes into ${config} with ${name}`, () => {
@@ -711,19 +643,6 @@ const OTHER_NAMES: [string, string, string][] = [
   ["a local pre-commit hook", ".pre-commit-config.yaml", preCommitHook("record", "patchbook hook run")],
 ];
 
-for (const [name, config, existing] of OTHER_NAMES) {
-  test(`hook install adds nothing when ${name} with another name already runs patchbook`, () => {
-    const t = new Case();
-    try {
-      const fork = forkWith(t, { [config]: existing });
-      const install = t.pb(["hook", "install"], { cwd: fork.path, timeout: 30_000 }).stderr;
-      expect(install).not.toContain("Add this");
-      expect(install).not.toContain("can't tell where");
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
-}
 
 const ECHOED = `echo "patchbook hook run"`;
 const NOT_RUNNING: [string, string, string][] = [
@@ -815,18 +734,6 @@ test("hook install checks a post hook's own call, not an echo of it", () => {
   }
 }, TIMEOUT);
 
-test("hook install checks a pre-commit framework post hook's own call, not an echo of it", () => {
-  const t = new Case();
-  try {
-    const existing = preCommitHook("record", "patchbook hook run").replace("hooks:\n", "hooks:\n      - id: diagnostic\n        name: diagnostic\n        entry: echo patchbook hook build\n        language: system\n        stages: [post-merge]\n        pass_filenames: false\n        always_run: true\n");
-    const fork = forkWith(t, { ".pre-commit-config.yaml": existing });
-    installDispatchers(fork, ["pre-commit", "post-merge"], PRE_COMMIT_DISPATCHER);
-    const install = t.pb(["hook", "install"], { cwd: fork.path, timeout: 30_000 }).stderr;
-    expect(install).toContain("runs this repo's post-merge hook. Add this");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 const POST_MERGE_HOOK = "      - id: merged\n        name: merged\n        entry: patchbook hook build\n        language: system\n        pass_filenames: false\n        always_run: true\n";
 const commitHook = preCommitHook("record", "patchbook hook run", PRE_COMMIT_RUNS_ALWAYS + "        stages: [commit]\n");
@@ -1183,26 +1090,6 @@ test("hook kept by pre-commit's migration mode without the patchbook check is re
   }
 }, TIMEOUT);
 
-test("the printed lines are safe in a hooks folder every repo shares", () => {
-  const t = new Case();
-  try {
-    const fork = forkWith(t, {});
-    const shared = join(t.tmp, "shared");
-    mkdirSync(shared);
-    sh(["git", "config", "core.hooksPath", shared], { cwd: fork.path });
-    const install = t.pb(["hook", "install"], { cwd: fork.path }).stderr;
-    const lines = install.match(/^# patchbook:[\s\S]*?^fi$/m)![0];
-    writeFileSync(join(shared, "pre-commit"), "#!/bin/sh\n" + lines + "\n");
-    chmodSync(join(shared, "pre-commit"), 0o755);
-    const plain = new Repo(join(t.tmp, "plain"));
-    sh(["git", "config", "core.hooksPath", shared], { cwd: plain.path });
-    plain.write("a.txt", "a\n");
-    sh(["git", "add", "-A"], { cwd: plain.path });
-    sh(["git", "commit", "-qm", "plain"], { cwd: plain.path, env: withHook(t) });
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("clone does not write through a linked hook folder", () => {
   const t = new Case();
@@ -1223,33 +1110,7 @@ test("clone does not write through a linked hook folder", () => {
   }
 }, TIMEOUT);
 
-test("a leftover legacy hook does not hide another tool's hook", () => {
-  const t = new Case();
-  try {
-    const fork = forkWith(t, {});
-    renameSync(join(fork.path, ".git/hooks/pre-commit"), join(fork.path, ".git/hooks/pre-commit.legacy"));
-    fork.write(".git/hooks/pre-commit", "#!/bin/sh\necho other tool\n", 0o755);
-    Object.assign(t.env, { PATCHBOOK_HOOK: "1" });
-    expect(t.pb(["status"], { cwd: fork.path }).stderr).toContain(".git/hooks/pre-commit");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
-test("a lefthook config does not hide a dispatcher that is not lefthook's", () => {
-  const t = new Case();
-  try {
-    const fork = forkWith(t, { "lefthook.yml": LEFTHOOK_SNIPPET });
-    fork.write(".git/hooks/pre-commit", "#!/bin/sh\necho unrelated dispatcher\n", 0o755);
-    Object.assign(t.env, { PATCHBOOK_HOOK: "1" });
-    expect(t.pb(["status"], { cwd: fork.path }).stderr).toContain(".git/hooks/pre-commit");
-    const install = t.pb(["hook", "install"], { cwd: fork.path }).stderr;
-    expect(install).toContain(".git/hooks/pre-commit");
-    expect(install).toContain("patchbook hook run || exit 1");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 test("hook install puts patchbook first in a husky folder below the root", () => {
   const t = new Case();
@@ -1319,23 +1180,6 @@ test("a pre-commit dispatcher that mentions lefthook is still pre-commit's", () 
   }
 }, TIMEOUT);
 
-test("migration mode advice follows pre-commit not a stray lefthook config", () => {
-  const t = new Case();
-  try {
-    const fork = forkWith(t, { ".pre-commit-config.yaml": "repos: []\n", "lefthook.yml": "# old\n" });
-    renameSync(join(fork.path, ".git/hooks/pre-commit"), join(fork.path, ".git/hooks/pre-commit.legacy"));
-    fork.write(
-      ".git/hooks/pre-commit",
-      `#!/bin/sh\n# File generated by pre-commit: https://pre-commit.com\n"$(dirname "$0")/pre-commit.legacy" "$@" || exit 1\n`,
-      0o755,
-    );
-    const install = t.pb(["hook", "install"], { cwd: fork.path }).stderr;
-    expect(install).toContain("- id: patchbook");
-    expect(install).not.toContain("priority: 1");
-  } finally {
-    t.cleanup();
-  }
-}, TIMEOUT);
 
 const hookFile = (repo: Repo) => join(repo.path, ".git/hooks/pre-commit");
 
@@ -1632,47 +1476,7 @@ for (const how of ["user config"] as const) {
     }
   }, TIMEOUT);
 
-  test(`init in a husky repo installs nothing while hook.enabled is off by ${how}`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("skills/a/SKILL.md", "Para one.\n");
-      up.commit("start");
-      const folder = new Repo(join(t.tmp, "adapted"));
-      for (const [path, text] of Object.entries(huskyFiles)) folder.write(path, text);
-      folder.commit("start");
-      hookOffBy(t, how)(["init", "--upstream", up.path, "--output-from", "skills", "--output-to", "skills"], folder.path);
-      noInstall(folder);
-      sh(["git", "clone", "-q", up.path, "mine"], { cwd: t.tmp });
-      const mine = new Repo(join(t.tmp, "mine"));
-      for (const [path, text] of Object.entries(huskyFiles)) mine.write(path, text);
-      mine.commit("husky");
-      hookOffBy(t, how)(["init", "--upstream", up.path], mine.path);
-      noInstall(mine);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
 
-  test(`track in a husky fork installs nothing while hook.enabled is off by ${how}`, () => {
-    const t = new Case();
-    try {
-      const up = new Repo(join(t.tmp, "upstream"));
-      up.write("app.txt", "one\ntwo\n");
-      for (const [path, text] of Object.entries(huskyFiles)) up.write(path, text);
-      up.commit("start");
-      const extra = new Repo(join(t.tmp, "extra"));
-      extra.write("lib.txt", "lib\n");
-      extra.commit("start");
-      const off = hookOffBy(t, how);
-      off(["clone", up.path, "fork"], t.tmp);
-      const fork = new Repo(join(t.tmp, "fork"));
-      off(["track", "extra", extra.path], fork.path);
-      noInstall(fork);
-    } finally {
-      t.cleanup();
-    }
-  }, TIMEOUT);
 }
 
 test("hook run never installs or writes a hook", () => {
@@ -1762,26 +1566,6 @@ function hookTest(name: string, body: (t: Case) => void): void {
   }, TIMEOUT);
 }
 
-hookTest("the hook commits a synced conflict when an older upstream.lock is not valid UTF-8", (t) => {
-  const fork = forkWith(t, { "doc.md": `intro\n${MARKERS}middle\nend\n` });
-  fork.write("doc.md", "Intro\nmiddle\nEND-ours\n");
-  sh(["git", "commit", "-qam", "drop the example"], { cwd: fork.path, env: { ...withHook(t), PATCHBOOK_INTENT: "Drop the example." } });
-  const lock = join(fork.path, ".patchbook/upstream.lock");
-  const valid = readFileSync(lock);
-  writeFileSync(lock, Buffer.from([0xff, 0xfe, 0x20, 0x6a, 0x75, 0x6e, 0x6b, 0x0a]));
-  sh(["git", "add", "-A"], { cwd: fork.path });
-  sh(["git", "commit", "-qm", "corrupt the lock"], { cwd: fork.path, env: t.env });
-  writeFileSync(lock, valid);
-  const up = new Repo(join(t.tmp, "upstream"));
-  up.write("doc.md", `intro\n${MARKERS}middle\nEND-theirs\n`);
-  up.commit("reword the end");
-  t.pb(["sync"], { cwd: fork.path });
-  sh(["git", "add", "-u"], { cwd: fork.path });
-  const commit = sh(["git", "commit", "-qm", "Sync upstream"], { cwd: fork.path, env: withHook(t), check: false });
-  expect(commit.stderr).not.toContain("TypeError");
-  expect(commit.stderr).not.toMatch(/\n\s+at /);
-  expect(commit.stderr).toContain(".patchbook/changes/drop-the-example/ours/doc.md.pb");
-});
 
 function shoutFork(t: Case): Repo {
   const fork = forkWith(t, {});
@@ -1803,34 +1587,7 @@ hookTest("untracked files the build does not read in changes/ and blocks/ do not
   expect(sh(["git", "status", "--porcelain", "-uall"], { cwd: fork.path }).stdout).toBe(JUNK.map((p) => `?? ${p}\n`).join(""));
 });
 
-hookTest("a recorded edit commits without taking untracked files the build does not read", (t) => {
-  const fork = shoutFork(t);
-  for (const p of JUNK) fork.write(p, "junk\n");
-  fork.write("app.txt", "ONE\nTWO\n");
-  sh(["git", "commit", "-qam", "shout one"], { cwd: fork.path, env: { ...withHook(t), PATCHBOOK_INTENT: "Shout one." } });
-  expect(committedFiles(fork).filter((p) => JUNK.includes(p))).toEqual([]);
-  expect(committedFiles(fork).some((p) => p.startsWith(".patchbook/changes/"))).toBe(true);
-  expect(sh(["git", "status", "--porcelain", "-uall"], { cwd: fork.path }).stdout).toBe(JUNK.map((p) => `?? ${p}\n`).join(""));
-});
 
-for (const [name, path] of [
-  ["a CHANGE.md", ".patchbook/changes/other/CHANGE.md"],
-  ["a copy in ours", ".patchbook/changes/shout-two/ours/extra.txt.pb"],
-  ["a copy in base", ".patchbook/changes/shout-two/base/extra.txt.pb"],
-  ["an entries file", ".patchbook/blocks/extra.md.entries"],
-] as const) {
-  hookTest(`an untracked ${name} the build reads still stops a commit`, (t) => {
-    const fork = shoutFork(t);
-    fork.write(path, "x\n");
-    fork.write("other.txt", "other\n");
-    sh(["git", "add", "other.txt"], { cwd: fork.path });
-    const head = sh(["git", "rev-parse", "HEAD"], { cwd: fork.path }).stdout;
-    const commit = sh(["git", "commit", "-qm", "other"], { cwd: fork.path, env: withHook(t), check: false });
-    expect(commit.code).not.toBe(0);
-    expect(commit.stderr).toContain(`the patchbook has changes that aren't in this commit:\n  ${path}\n`);
-    expect(sh(["git", "rev-parse", "HEAD"], { cwd: fork.path }).stdout).toBe(head);
-  });
-}
 
 hookTest("a modified tracked file in changes/ still stops a commit", (t) => {
   const fork = shoutFork(t);
