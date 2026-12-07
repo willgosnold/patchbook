@@ -380,7 +380,6 @@ describe("help", () => {
     expect(patchbook.answer(name === "top" ? ["--help"] : [name, "--help"])).toEqual({ kind: "print", text: HELP[name]! });
   });
 
-
   test("prints the version", () => {
     expect(patchbook.answer(["--version"])).toEqual({ kind: "print", text: `patchbook ${patchbook.version}\n` });
   });

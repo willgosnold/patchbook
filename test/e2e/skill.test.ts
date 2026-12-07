@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Case, Repo, TIMEOUT, permissionTest, sh } from "../helpers";
-import { read, isSymlink, tree, committedFiles, SKILL_FILE, initFork } from "../e2e-fixtures.ts";
+import { read, isSymlink, tree, SKILL_FILE, initFork } from "../e2e-fixtures.ts";
 
 const SKILL_LINK = ".claude/skills/patchbook-update";
 const SKILL_COPY = read(join(import.meta.dir, "../../skills/patchbook-update/SKILL.md"));
@@ -40,7 +40,6 @@ test("skill install adds the skill to a fork without one and records it", () => 
   }
 }, TIMEOUT);
 
-
 test("skill install keeps the intent of the change it updates", () => {
   const t = new Case();
   try {
@@ -76,7 +75,6 @@ test("skill install replaces an intent patchbook wrote with the skill's own", ()
   }
 }, TIMEOUT);
 
-
 test("skill install records the skill on its own while other edits wait", () => {
   const t = new Case();
   try {
@@ -102,7 +100,6 @@ test("skill install records the skill on its own while other edits wait", () => 
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 test("skill install in the folder layout overwrites the file and records no change", () => {
   const t = new Case();
@@ -187,7 +184,6 @@ test("init in a fork records the skill so install finds it current", () => {
   }
 }, TIMEOUT);
 
-
 const SKILL_REFUSED = "Commit them, or move them away, then run `patchbook skill install`";
 
 test("init in a fork keeps an uncommitted edit to the skill and records nothing", () => {
@@ -212,9 +208,6 @@ test("init in a fork keeps an uncommitted edit to the skill and records nothing"
   }
 }, TIMEOUT);
 
-
-
-
 test("init in a fork records nothing for a skill it did not write", () => {
   const t = new Case();
   try {
@@ -236,7 +229,6 @@ test("init in a fork records nothing for a skill it did not write", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 test("skill install records a skill that an older init left unrecorded", () => {
   const t = new Case();
@@ -302,8 +294,6 @@ test("skill install in the folder layout refuses to replace an uncommitted edit"
     t.cleanup();
   }
 }, TIMEOUT);
-
-
 
 permissionTest("skill install that cannot write the skill takes back the link it made", () => {
   const t = new Case();
@@ -383,7 +373,6 @@ test("skill install in a fork does not lose a recorded customization that is not
   }
 }, TIMEOUT);
 
-
 test("skill install in the folder layout refuses to replace an uncommitted link", () => {
   const t = new Case();
   try {
@@ -405,7 +394,6 @@ test("skill install in the folder layout refuses to replace an uncommitted link"
   }
 }, TIMEOUT);
 
-
 permissionTest("skill install that cannot write the skill puts back a link it replaced", () => {
   const t = new Case();
   let file = "";
@@ -425,7 +413,6 @@ permissionTest("skill install that cannot write the skill puts back a link it re
     t.cleanup();
   }
 });
-
 
 test("skill install in a fork refuses to replace a customization that git ignores", () => {
   const t = new Case();
@@ -453,7 +440,6 @@ test("skill install in a fork refuses to replace a customization that git ignore
   }
 }, TIMEOUT);
 
-
 for (const flag of ["--skip-worktree"]) {
   test(`skill install in a fork refuses to replace an edit that git hides with ${flag}`, () => {
     const t = new Case();
@@ -478,10 +464,6 @@ for (const flag of ["--skip-worktree"]) {
     }
   }, TIMEOUT);
 }
-
-
-
-
 
 test("skill install replaces a committed link that checkout wrote as a file without symlinks", () => {
   const t = new Case();
@@ -618,7 +600,6 @@ test("skill install refuses a UTF-16 file whose disk copy adds carriage returns"
   }
 }, TIMEOUT);
 
-
 test("skill install refuses to replace an edit when git cannot read head", () => {
   const t = new Case();
   try {
@@ -682,21 +663,11 @@ test("skill install in a fork writes and records nothing when an untracked folde
   }
 }, TIMEOUT);
 
-
-
 /** A committed link at `at` in `repo`, pointing at `target`. */
 function commitLink(repo: Repo, at: string, target: string): void {
   mkdirSync(dirname(join(repo.path, at)), { recursive: true });
   symlinkSync(target, join(repo.path, at));
   repo.commit(`${at} is a link`);
-}
-
-/** A folder outside the repo, holding a customized skill. */
-function outsideSkill(t: Case): string {
-  const shared = join(t.tmp, "shared");
-  mkdirSync(join(shared, "skills/patchbook-update"), { recursive: true });
-  writeFileSync(join(shared, "skills/patchbook-update/SKILL.md"), SKILL_COPY + "Kept outside the repo.\n");
-  return shared;
 }
 
 test("skill install does not write through a symlink at the skill file", () => {
@@ -718,9 +689,6 @@ test("skill install does not write through a symlink at the skill file", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
-
-
 
 test("init finishes without installing when the skill file is a symlink", () => {
   const t = new Case();
@@ -744,13 +712,6 @@ test("init finishes without installing when the skill file is a symlink", () => 
     t.cleanup();
   }
 }, TIMEOUT);
-
-
-
-
-
-
-
 
 /** The common layout: Claude Code's skills folder is a link to the folder Codex reads. */
 function sharedLayout(repo: Repo): void {
@@ -777,7 +738,6 @@ test("skill install counts a .claude/skills link to .agents/skills as installed"
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 test("skill install and clone install the codex copy when the shared link dangles", () => {
   const t = new Case();
@@ -841,7 +801,6 @@ function writeBytes(repo: Repo, rel: string, data: Uint8Array): void {
   mkdirSync(dirname(join(repo.path, rel)), { recursive: true });
   writeFileSync(join(repo.path, rel), data);
 }
-
 
 test("skill install treats a skill file that is not UTF-8 like any other that differs", () => {
   const t = new Case();
@@ -916,8 +875,6 @@ test("clone keeps the patchbook and exits 1 when a folder is at the skill file",
   }
 }, TIMEOUT);
 
-
-
 test("skill install goes ahead when a sync left a conflict", () => {
   const t = new Case();
   try {
@@ -940,8 +897,6 @@ test("skill install goes ahead when a sync left a conflict", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
-
 
 const DESIGN = read(join(import.meta.dir, "../../DESIGN.md"));
 

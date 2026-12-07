@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Repo, permissionTest, sh } from "../helpers";
 import { read, lockPin, ForkCase, forkTest, storeRefs } from "../e2e-fixtures.ts";
@@ -23,8 +23,6 @@ describe("ReadOnlyLockTest", () => {
     t.pb(["sync"], { cwd: t.fork.path });
     expect(lockPin(read(lock), "upstream").commit).toBe(head);
   }, ForkCase);
-
-
 });
 
 describe("RecordRollbackTest", () => {
@@ -114,9 +112,6 @@ describe("RecordRollbackTest", () => {
     expect(sh(["git", "show", "--name-only", "--format=", "HEAD"], { cwd: t.fork.path }).stdout).toContain(".patchbook/changes/shout/ours/app.txt.pb");
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
-
-
-
 
   forkTest("record names the files it cannot put back and then the original error", (t) => {
     if (process.getuid?.() === 0) return;

@@ -82,7 +82,6 @@ test("init refuses an upstream with a file name that isn't UTF-8 and writes noth
   }
 }, TIMEOUT);
 
-
 test("track refuses an upstream with a file name that isn't UTF-8 and writes nothing", () => {
   const t = new Case();
   try {

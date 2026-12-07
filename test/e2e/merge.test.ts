@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Case, Repo, TIMEOUT, sh } from "../helpers";
-import { read, ForkCase, forkTest, committedFiles, initFork } from "../e2e-fixtures.ts";
+import { Repo, sh } from "../helpers";
+import { read, ForkCase, forkTest, committedFiles } from "../e2e-fixtures.ts";
 
 describe("MergeTest", () => {
   const ATTRIBUTES = "series merge=union\nbuild.lock merge=union\n";
@@ -35,7 +35,6 @@ describe("MergeTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
-
   forkTest("branches that each record a change merge without a conflict, and the next build rewrites build.lock", (t) => {
     twoBranches(t);
     git(t, ["merge", "-q", "b1"]);
@@ -65,7 +64,6 @@ describe("MergeTest", () => {
     expect(read(lockPath(t))).toBe(lock);
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
-
 
   forkTest("status reports a series with merge conflict markers once, not a bad name for each marker line", (t) => {
     t.recordFeature();
@@ -124,7 +122,6 @@ describe("MergeTest", () => {
     expect(t.fork.read("docs/merge.md")).toBe(doc);
   });
 
-
   forkTest("status and build allow edits to an upstream file with conflict markers when no markers are added", (t) => {
     const block = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n";
     t.up.write("docs/file.md", `intro\n${block}end\n`);
@@ -174,5 +171,4 @@ describe("MergeTest", () => {
     expect(hookStatus).toContain("conflict  generated.md: conflict marker in the output\n");
     expect(t.pb(["build"], { cwd: t.fork.path, code: 1 }).stderr).toContain("nothing built");
   });
-
 });

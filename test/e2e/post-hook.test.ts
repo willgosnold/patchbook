@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Case, Repo, TIMEOUT, sh } from "../helpers";
 import { read, isExecutable, ForkCase, forkTest, vendorTest, installManager, NOTE_STAGED, forkWith } from "../e2e-fixtures.ts";
@@ -19,7 +19,6 @@ describe("PostHookTest", () => {
     t.fork.commit("data, without a build");
     git(t, ["switch", "-q", "main"]);
   };
-
 
   forkTest("build installs the post hooks in a fork that has only the pre-commit hook, and keeps a post hook that isn't patchbook's", (t) => {
     for (const name of POST) rmSync(join(t.fork.path, ".git/hooks", name));
@@ -74,7 +73,6 @@ describe("PostHookTest", () => {
     expect(t.pb(["build"], { cwd: t.fork.path, code: 1 }).stderr).toContain("no change called bogus");
   });
 
-
   for (const submodule of ["sources/deps[1]"]) forkTest(`checkout skips an unchanged placeholder under gitlink ${submodule}`, (t) => {
     const dep = new Repo(join(t.tmp, "dep"));
     dep.write("strings.json", '{"greet":"same"}\n');
@@ -110,7 +108,6 @@ describe("PostHookTest", () => {
     expect(switched.stderr).toContain("no change called bogus");
     expect(t.fork.read("deps/notes.txt")).toContain("ordinary replacement");
   });
-
 
   for (const [name, old, next] of [
     ["zero old revision", "0".repeat(40), "HEAD"],
@@ -297,7 +294,6 @@ describe("PostHookTest", () => {
     }
   }, TIMEOUT);
 
-
   forkTest("git rebase rebuilds the output", (t) => {
     staleBranch(t);
     git(t, ["commit", "-q", "--allow-empty", "-m", "main moves on"]);
@@ -306,9 +302,6 @@ describe("PostHookTest", () => {
     expect(git(t, ["log", "--format=%s", "-2"]).stdout).toBe("data, without a build\nmain moves on\n");
     expect(t.fork.read("extra.txt")).toBe("changed\n");
   });
-
-
-
 
   forkTest("the branches of the #334 repro merge and rebuild with no manual build", (t) => {
     git(t, ["switch", "-qc", "b1"]);
@@ -374,7 +367,6 @@ describe("PostHookTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).not.toContain("behind");
   });
 
-
   test("hook install puts the post hooks first in the scripts a hook manager runs", () => {
     const t = new Case();
     try {
@@ -394,5 +386,4 @@ describe("PostHookTest", () => {
       t.cleanup();
     }
   }, TIMEOUT);
-
 });

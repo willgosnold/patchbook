@@ -85,7 +85,6 @@ describe.skipIf(isRoot)("a failed run keeps a pin another repo made meanwhile", 
       t.cleanup();
     }
   }, TIMEOUT);
-
 });
 
 describe("a store from an older patchbook", () => {
@@ -142,7 +141,6 @@ describe("a store from an older patchbook", () => {
       t.cleanup();
     }
   }, TIMEOUT);
-
 });
 
 describe("a failed run that shares its commit with nobody", () => {

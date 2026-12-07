@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TomlDocument } from "@decimalturn/toml-patch";
 import { unifiedDiff } from "../src/lib/diff.ts";
 import { nonFolders, rmFolders } from "../src/lib/fs.ts";
 import { lineChanges, similarity } from "../src/lib/match.ts";
@@ -32,7 +31,6 @@ describe("quote", () => {
     expect(quote({ "a\u009b": ["\u202e"] })).toBe('{"a\\u009b":["\\u202e"]}');
   });
 
-
   test("leaves no control or format character, and no lone surrogate, in what it writes", () => {
     const everything = Array.from({ length: 0x3000 }, (_, i) => String.fromCharCode(i)).join("") + "\u{e0001}\u{1d173}";
     expect(quote(everything)).not.toMatch(/[\p{Cc}\p{Cf}\p{Cs}]/u);
@@ -40,9 +38,6 @@ describe("quote", () => {
 });
 
 describe("byCodePoint", () => {
-
-
-
   test("is the order of the UTF-8 bytes, which git sorts paths in", () => {
     const paths = ["a/b", "a-b", "a b", "B", "\u{10000}", "\u{1F600}a", "\u{1F600}", "\uFF01", "\uFFFD", "é", "e\u0301", "中", "~", ""];
     const byBytes = [...paths].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
@@ -89,7 +84,6 @@ describe("git", () => {
   const listed = (dir: string) => git(["ls-files", "-z", "-o"], { cwd: dir }).split("\0").slice(0, -1);
   const PATHS = ["\uFEFFbom-lead", " lead", "bom-trail\uFEFF", "trail ", "a\nb", "tab\t"];
 
-
   test("leaves every name of -z output as it is, the first and the last included", () => {
     const dir = repoWith(PATHS);
     try {
@@ -131,22 +125,12 @@ describe("shellQuote", () => {
     expect(r.stdout.toString().split("\0").slice(0, -1)).toEqual(words);
   });
 
-
   test("quotes =, which zsh expands at the start of a word", () => {
     expect(shellQuote("=x")).toBe("'=x'");
   });
-
 });
 
 describe("lineChanges", () => {
-
-
-
-
-
-
-
-
   test("pairs a blank line or a } like any other however long the file, so two edits in 300 lines stay two stretches", () => {
     const old = Array.from({ length: 100 }, (_, k) => [`para ${k}`, "}", ""]).flat();
     const fresh = old.with(150, "PARA 50").with(153, "PARA 51");
@@ -208,7 +192,6 @@ describe("lineChanges", () => {
 });
 
 describe("similarity", () => {
-
   test("rounds a decimal half up where rounding the float rounds it down", () => {
     const halves = [
       { shared: 23, onlyA: 17, onlyB: 17, ratio: 0.575, float: 0.57, rounded: 0.58 },

@@ -1,12 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { UpstreamCheck } from "../../src/api.ts";
-import { CMD, Case, Repo, TIMEOUT, crashCmd, dedent, isRoot, permissionTest, sh, sourceOnlyDescribe, words } from "../helpers";
-import { read, isSymlink, tree, storeOf, checkedUpstream, lockPin, lockNames, withPin, gc, markerScript, setRemote, snapshot, ForkCase, VendorCase, forkTest, vendorTest } from "../e2e-fixtures.ts";
-
-const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+import { Case, Repo, TIMEOUT, crashCmd, dedent, permissionTest, sh, sourceOnlyDescribe, words } from "../helpers";
+import { read, isSymlink, tree, storeOf, checkedUpstream, lockPin, lockNames, withPin, gc, markerScript, setRemote, ForkCase, VendorCase, vendorTest } from "../e2e-fixtures.ts";
 
 const pinOf = (t: { repo: Repo }): string => lockPin(read(join(t.repo.path, ".patchbook/upstream.lock")), "plugin").commit;
 
@@ -14,11 +10,6 @@ const inStore = (store: string, commit: string): boolean => sh(["git", "cat-file
 /** Whether any ref patchbook keeps, new or old, holds `commit` in the git dir `dir`. */
 const hasRef = (dir: string, commit: string): boolean =>
   sh(["git", "for-each-ref", "--points-at", commit, "refs/patchbook/pins", "refs/patchbook/holds", "refs/pins"], { cwd: dir }).stdout.trim() !== "";
-/** Make every new pin ref of a store unwritable: a file where the folder of holds goes. */
-const blockHolds = (store: string): void => {
-  mkdirSync(join(store, "refs/patchbook"), { recursive: true });
-  writeFileSync(join(store, "refs/patchbook/holds"), "");
-};
 const dropRefs = (store: string): void => {
   for (const ref of sh(["git", "for-each-ref", "--format=%(refname)"], { cwd: store }).stdout.split("\n").filter(Boolean)) {
     sh(["git", "update-ref", "-d", ref], { cwd: store });
@@ -72,7 +63,6 @@ describe("VendorTest", () => {
     gitIn(t, ["commit", "-qm", "setup"]);
   };
 
-
   folderTest("a partial commit records only what the user named", (t) => {
     trackExtra(t, "vendor/extra");
     commitWithoutCopy(t, "vendor/extra");
@@ -85,7 +75,6 @@ describe("VendorTest", () => {
     expect(gitIn(t, ["diff", "--cached", "--name-only"]).trim()).toBe("other.txt");
     expect(gitIn(t, ["ls-files", "--others", "--exclude-standard", "vendor"]).trim().split("\n")).toEqual(pinnedFiles("vendor/extra"));
   });
-
 
   folderTest("a commit never records a tracked ignored file inside the vendored copy and says it replaced it", (t) => {
     t.repo.write(".gitignore", "*.log\n");
@@ -103,8 +92,6 @@ describe("VendorTest", () => {
     expect(inHead(t, "vendor/extra")).toEqual(pinnedFiles("vendor/extra"));
     expect(gitIn(t, ["status", "--short", "vendor"]).trim()).toBe("");
   });
-
-
 
   folderTest("an unstaged sync then an unrelated commit leaves the vendored copy at the pin in head", (t) => {
     trackExtra(t, "vendor/extra");
@@ -128,8 +115,6 @@ describe("VendorTest", () => {
     expect(t.pb(["status"], { cwd: join(t.tmp, "clone") }).stdout).toContain("no problems");
   });
 
-
-
   const replacedLine = "patchbook: the pre-commit hook staged the pinned copy of extra under vendor/extra, in place of what the index held";
 
   folderTest("untracking the vendored copy alone is refused and leaves the removal staged", (t) => {
@@ -147,15 +132,6 @@ describe("VendorTest", () => {
     expect(gitIn(t, ["rev-parse", "HEAD"])).toBe(head);
     expect(gitIn(t, ["diff", "--cached", "--name-only"]).trim().split("\n")).toEqual(pinnedFiles("vendor/extra"));
   });
-
-
-  const stageLock = (t: FolderCase, edit: (text: string) => string): void => {
-    const path = join(t.repo.path, ".patchbook/upstream.lock");
-    const good = readFileSync(path, "utf8");
-    writeFileSync(path, edit(good));
-    gitIn(t, ["add", ".patchbook/upstream.lock"]);
-    writeFileSync(path, good);
-  };
 
   folderTest("a pin tree missing from the repo is refused before the index changes", (t) => {
     trackExtra(t, "vendor/extra");
@@ -178,15 +154,6 @@ describe("VendorTest", () => {
     expect(gitIn(t, ["rev-parse", "HEAD"])).toBe(head);
     expect(gitIn(t, ["ls-files", "-s"])).toBe(index);
   });
-
-
-  const stageLockBytes = (t: FolderCase, data: Uint8Array | string): void => {
-    writeFileSync(join(t.repo.path, ".patchbook/upstream.lock"), data);
-    gitIn(t, ["add", ".patchbook/upstream.lock"]);
-  };
-
-
-
 
   const bumpUpstream = (t: FolderCase, name: string): void => {
     const up = new Repo(join(t.tmp, name));
@@ -229,7 +196,6 @@ describe("VendorTest", () => {
     expect(gitIn(t, ["show", "HEAD:.patchbook/upstream.lock"])).not.toContain(lockPin(t.repo.read(".patchbook/upstream.lock"), "extra").tree);
   });
 
-
   folderTest("a partial commit that names the lock and the vendored copy commits both", (t) => {
     uncommittedSyncOfExtra(t);
     const commit = hookedCommit(t, ["-qm", "note and sync", "--", "note.txt", ".patchbook/upstream.lock", "vendor/extra"]);
@@ -242,11 +208,6 @@ describe("VendorTest", () => {
     );
     expect(cloneStatus(t)).toContain("no problems");
   });
-
-
-
-
-
 
   const linkedLock = (t: FolderCase, dir = "pins"): void => {
     trackExtra(t, "vendor/extra");
@@ -264,10 +225,6 @@ describe("VendorTest", () => {
     t.repo.write("note.txt", "a note\n");
     gitIn(t, ["add", "note.txt"]);
   };
-
-
-
-
 
   const adviced = (stderr: string, pattern: RegExp): string[] => (pattern.exec(stderr)?.[1] ?? "").split(" ").filter(Boolean);
 
@@ -324,7 +281,6 @@ describe("VendorTest", () => {
     expect(cloneStatus(t)).toContain("no problems");
   });
 
-
   folderTest("a partial commit naming a copy that differs from the pin is refused for the edit", (t) => {
     uncommittedSyncOfExtra(t);
     t.repo.write("vendor/extra/a.md", "hand edit\n");
@@ -333,9 +289,6 @@ describe("VendorTest", () => {
     expect(stderr).toContain("Never edit the vendored copy");
     expect(stderr).not.toContain("it moves the pin of extra");
   });
-
-
-
 
   folderTest("the hook stages the vendored copy and leaves an unstaged edit elsewhere unstaged", (t) => {
     trackExtra(t, "vendor/extra");
@@ -378,8 +331,6 @@ describe("VendorTest", () => {
     expect(sh(["git", "status", "--porcelain"], { cwd: t.repo.path }).stdout).toBe(" M README.md\nA  staged.md\n?? notes.md\n");
   });
 
-
-
   vendorTest("commit stops on a placeholder file left out of it", (t) => {
     t.missingScaffoldPatchBuild();
     t.pb(["build", "--commit"], { cwd: t.repo.path });
@@ -409,7 +360,6 @@ describe("VendorTest", () => {
     sh(["git", "commit", "-qm", "built"], { cwd: t.repo.path, env: { ...t.env, PATCHBOOK_HOOK: "1" } });
   };
 
-
   const ignoredFolderBecomesFile = (t: VendorCase): void => {
     t.repo.write(".gitignore", "skills/hello/\n");
     sh(["git", "add", ".gitignore"], { cwd: t.repo.path });
@@ -419,7 +369,6 @@ describe("VendorTest", () => {
     t.repo.write("skills/hello", "x\n");
   };
 
-
   vendorTest("record refuses an ignored output folder replaced by a file", (t) => {
     ignoredFolderBecomesFile(t);
     const before = tree(t.repo.path);
@@ -428,8 +377,6 @@ describe("VendorTest", () => {
     expect(out.stderr).toContain("skills/hello/SKILL.md");
     expect(tree(t.repo.path)).toEqual(before);
   });
-
-
 
   vendorTest("an added file and a move build into a folder-layout output", (t) => {
     t.missingScaffoldPatchBuild();
@@ -483,11 +430,6 @@ describe("VendorTest", () => {
     expect(read(entries)).not.toContain("Hi first.");
   });
 
-
-
-
-
-
   vendorTest("record skips a paragraph edit whose entry uses a placeholder that is empty", (t) => {
     const entries = t.missingScaffoldPatchBuild();
     t.repo.write(".patchbook/snippets.md", "## none\n\n## greet\n\nSay hello in T3.\n");
@@ -508,10 +450,6 @@ describe("VendorTest", () => {
     expect(t.pb(["build"], { cwd: t.repo.path, code: 1 }).stderr).toContain("changed since the last build");
   });
 
-
-
-
-
   vendorTest("record deleting a file with block entries removes its block entries", (t) => {
     const entries = t.missingScaffoldPatchBuild();
     unlinkSync(join(t.repo.path, "skills/hello/SKILL.md"));
@@ -522,7 +460,6 @@ describe("VendorTest", () => {
     expect(existsSync(join(t.repo.path, "skills/hello/SKILL.md"))).toBe(false);
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
   });
-
 
   vendorTest("hook recording a delete removes the block entries from the tree", (t) => {
     const entries = t.missingScaffoldPatchBuild();
@@ -567,7 +504,6 @@ describe("VendorTest", () => {
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
   });
 
-
   const SKILL_A = "---\nname: a\n---\n\nFirst paragraph of a.\n\nSecond paragraph of a.\n\nThird paragraph of a.\n";
   const REVISED = (text: string) => text.replace("Second paragraph of a.", "Second paragraph of a, revised upstream.");
   const committedSkillA = (t: VendorCase, more: Record<string, string> = {}): void => {
@@ -605,10 +541,6 @@ describe("VendorTest", () => {
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
   });
 
-
-
-
-
   vendorTest("record of a renamed skill with no edit shows the model the move and no diff", (t) => {
     committedSkillA(t);
     sh(["git", "mv", "skills/a", "skills/a2"], { cwd: t.repo.path });
@@ -616,8 +548,6 @@ describe("VendorTest", () => {
     expect(read(join(t.tmp, "prompt.txt"))).toContain("Changed paths:\nmove skills/a -> skills/a2\n\n");
     expect(read(join(t.tmp, "prompt.txt"))).not.toContain("added");
   });
-
-
 
   vendorTest("record of a renamed skill with block entries keeps the entries, and the build still applies them", (t) => {
     const entries = t.missingScaffoldPatchBuild();
@@ -649,7 +579,6 @@ describe("VendorTest", () => {
     expect(read(join(t.repo.path, "skills/hello/SKILL.md"))).toContain("Say hello in T3.");
   });
 
-
   permissionTest("record that cannot save the delete keeps the block entries", (t) => {
     const entries = t.missingScaffoldPatchBuild();
     unlinkSync(join(t.repo.path, "skills/hello/SKILL.md"));
@@ -664,33 +593,12 @@ describe("VendorTest", () => {
     expect(existsSync(entries)).toBe(true);
   }, VendorCase);
 
-
-
-
-
-  const holderAndTwin = (t: VendorCase, copy: string): string => {
-    const changes = join(t.repo.path, ".patchbook/changes");
-    mkdirSync(join(changes, "holder/ours/skills/hello"), { recursive: true });
-    writeFileSync(join(changes, "holder/ours/skills/hello/tpl.md.pb"), copy);
-    writeFileSync(join(changes, "holder/CHANGE.md"), "# holder\n\nintent: Greet.\n\nedits:\n- add skills/hello/tpl.md\n");
-    mkdirSync(join(changes, "twin"));
-    writeFileSync(join(changes, "twin/CHANGE.md"), "# twin\n\nintent: Greet twice.\n\nedits:\n- copy skills/hello/tpl.md -> skills/hello/tpl2.md\n");
-    const series = join(t.repo.path, ".patchbook/series");
-    writeFileSync(series, (existsSync(series) ? read(series) : "") + "holder\ntwin\n");
-    t.pb(["build"], { cwd: t.repo.path });
-    return join(changes, "holder/ours/skills/hello/tpl.md.pb");
-  };
-
-
-
   vendorTest("record ignores output the patchbook changed", (t) => {
     const entries = t.missingScaffoldPatchBuild();
     writeFileSync(entries, read(entries).replaceAll("{{snippet:greet}}", "Say hi in T3."));
     expect(t.pb(["record"], { cwd: t.repo.path }).stdout).toContain("nothing to record");
     expect(read(entries)).toContain("Say hi in T3.");
   });
-
-
 
   vendorTest("upstream lists, prints, exports and diffs the files of an upstream", (t) => {
     const files = words(t.pb(["upstream", "plugin"], { cwd: t.repo.path }).stdout);
@@ -706,23 +614,12 @@ describe("VendorTest", () => {
     expect(diff).toContain("a/README.md");
   });
 
-
-
-
-
   const emptyStore = (t: VendorCase): string => {
     const store = storeOf(t);
     rmSync(store, { recursive: true });
     sh(["git", "init", "-q", "--bare", store], { cwd: t.tmp });
     return store;
   };
-  const pbAsync = async (t: VendorCase, args: string[]): Promise<{ code: number | null; stderr: string }> => {
-    const p = Bun.spawn([...CMD, ...args], { cwd: t.repo.path, env: t.env, stdout: "ignore", stderr: "pipe" });
-    const [code, stderr] = await Promise.all([p.exited, new Response(p.stderr).text()]);
-    return { code, stderr };
-  };
-
-
 
   vendorTest("a fetch refuses a shallow.lock a crashed git left behind", (t) => {
     const lock = join(realpathSync(emptyStore(t)), "shallow.lock");
@@ -747,12 +644,6 @@ describe("VendorTest", () => {
     rmSync(t.up.path, { recursive: true });
     expect(words(t.pb(["upstream", "plugin"], { cwd: t.repo.path }).stdout)).toEqual(["README.md", "agents/helper.md", "skills/hello/SKILL.md"]);
   });
-
-
-
-
-
-
 
   vendorTest("sync keeps a ref that was there when the vendored copy does not match", (t) => {
     const extra = new Repo(join(t.tmp, "extra"));
@@ -837,7 +728,6 @@ describe("VendorTest", () => {
     .filter((s) => inStore(s, commit) && hasRef(s, commit))
     .length;
 
-
   vendorTest("a sync journal that puts back a change file linking out of the repo restores it as a recorded symlink, and no command reads or writes through it", (t) => {
     const extra = extraWithAChange(t, true);
     const repo = t.repo.path;
@@ -893,7 +783,6 @@ describe("VendorTest", () => {
     });
   }
 
-
   describe("where chmod blocks writes, so not as root", () => {
     for (const [what, blocked] of [["a change file", ".patchbook/changes/tweak/base"]] as const) {
       for (const layout of ["vendored"]) {
@@ -912,7 +801,6 @@ describe("VendorTest", () => {
         }, VendorCase);
       }
     }
-
 
     permissionTest("a failed sync of the fork's own upstream drops its ref though an upstream on that remote pins the commit", (t) => {
       t.pb(["track", "mirror", t.up.path], { cwd: t.fork.path });
@@ -958,7 +846,6 @@ describe("VendorTest", () => {
     });
   }
 
-
   vendorTest("a killed rewrite of a symlink at the vendor path that leads out of the repo is left for the user, and the folder it leads to is untouched", (t) => {
     extraWithAChange(t, true);
     t.repo.commit("follow extra");
@@ -982,20 +869,6 @@ describe("VendorTest", () => {
     expect(readFileSync(join(outside, "a.md"), "utf8")).toBe("outside\n");
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
   });
-
-  const killARewrite = (t: VendorCase): Record<string, string> => {
-    const extra = extraWithAChange(t, true);
-    extra.commit("v2");
-    t.repo.commit("follow extra");
-    t.pb(["sync", "extra"], { cwd: t.repo.path });
-    t.repo.commit("sync extra");
-    const synced = tree(t.repo.path);
-    rmSync(join(t.repo.path, "vendor/extra"), { recursive: true });
-    mkdirSync(join(t.repo.path, "vendor/extra"));
-    killSync(t, "write-tree --prefix=vendor/extra/");
-    return synced;
-  };
-
 
   const changed = "upstream.lock has changed since";
   const unreadable = "its record can't be read";
@@ -1048,18 +921,6 @@ describe("VendorTest", () => {
     }
   });
 
-
-  const killedThenChanged: [string, (t: VendorCase) => void][] = [
-    ["a change file was replaced by a link", (t) => {
-      const ours = ".patchbook/changes/tweak/ours/extra/a.md.pb";
-      t.repo.write(".patchbook/sync-extra/before/changes/tweak/ours/extra/a.md.pb", t.repo.read(ours));
-      rmSync(join(t.repo.path, ours));
-      symlinkSync(join(t.tmp, "victim.txt"), join(t.repo.path, ours));
-    }],
-  ];
-
-
-
   vendorTest("a killed sync keeps the ref of a commit another upstream on that remote has pinned since", (t) => {
     t.missingScaffoldPatchBuild();
     const extra = new Repo(join(t.tmp, "extra"));
@@ -1101,7 +962,6 @@ describe("VendorTest", () => {
     t.pb(["sync", "extra", "refs/heads/nope"], { cwd: t.repo.path, code: 1 });
     expect(pinRefs(t, head)).toBe(1);
   });
-
 
   describe("killed by crash injection", () => {
     for (const file of ["pin"]) {
@@ -1146,7 +1006,6 @@ describe("VendorTest", () => {
     t.pb(["sync"], { cwd: t.repo.path, code: 1 });
     expect(tree(t.repo.path)).toEqual({ ...before, ".gitignore": "*.log\n" });
   });
-
 
   for (const command of ["status"]) {
     vendorTest(`${command} keeps a pin it held without a ref`, (t) => {
@@ -1194,9 +1053,6 @@ describe("VendorTest", () => {
     rmSync(t.up.path, { recursive: true });
     expect(t.pb(["upstream", "plugin", "--diff"], { cwd: t.repo.path }).stdout).toContain("-For Cursor users.");
   });
-
-
-
 
   vendorTest("reads go on when the pin ref cannot be written", (t) => {
     const store = storeOf(t);
@@ -1248,8 +1104,6 @@ describe("VendorTest", () => {
     expect(after.stdout + after.stderr).not.toContain("vendor/extra");
   });
 
-
-
   vendorTest("other upstream paths do not move the pin", (t) => {
     t.up.write("other/ignored.md", "changed\n");
     t.up.commit("elsewhere");
@@ -1290,7 +1144,6 @@ describe("VendorTest", () => {
     expect(t.repo.read("skills/tool/SKILL.md")).toContain("Use the new tool.");
   });
 
-
   vendorTest("a blockTerms hook that returns a string is refused, not read as its characters", (t) => {
     const hooks = join(t.repo.path, ".patchbook/hooks.ts");
     writeFileSync(hooks, dedent(`
@@ -1312,8 +1165,6 @@ describe("VendorTest", () => {
     });
   }
 
-
-
   vendorTest("a check hook may return any kind of problem", (t) => {
     writeFileSync(join(t.repo.path, ".patchbook/hooks.ts"), dedent(`
       export function check() {
@@ -1328,8 +1179,6 @@ describe("VendorTest", () => {
     expect(keys("check")).toEqual(["detail", "file", "problem"]);
     expect(keys("leak")).toEqual(["problem", "file", "line", "terms"]);
   });
-
-
 
   const setOutputFolder = (t: VendorCase, to: string): void => {
     const config = join(t.repo.path, ".patchbook/config.toml");
@@ -1349,7 +1198,6 @@ describe("VendorTest", () => {
       expect(existsSync(join(t.repo.path, "skills/hello/SKILL.md"))).toBe(true);
     }
   });
-
 
   vendorTest("output folder must be inside the repo", (t) => {
     t.missingScaffoldPatchBuild();
@@ -1379,8 +1227,6 @@ describe("VendorTest", () => {
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
   });
 
-
-
   vendorTest("a copy into a git name in the output folder is invalid", (t) => {
     const change = join(t.repo.path, ".patchbook/changes/into-git");
     mkdirSync(change, { recursive: true });
@@ -1401,8 +1247,6 @@ describe("VendorTest", () => {
     writeFileSync(join(t.repo.path, ".patchbook/series"), `${name}\n`);
   }
 
-
-
   vendorTest("destinations that only look like kept names build", (t) => {
     t.missingScaffoldPatchBuild();
     const dests = [".patchbookx/a", "docs/.patchbook-notes", ".github/x", ".gitignore"];
@@ -1411,7 +1255,6 @@ describe("VendorTest", () => {
     t.pb(["build"], { cwd: t.repo.path });
     for (const d of dests) expect(t.repo.read(`skills/${d}`)).toContain("Say hello in T3.");
   });
-
 
   vendorTest("hook still warns and commits for a copy into a vendored copy", (t) => {
     t.missingScaffoldPatchBuild();
@@ -1447,9 +1290,6 @@ describe("VendorTest", () => {
     }
     expect(t.repo.read(".git/config")).toBe(gitConfig);
   });
-
-
-
 
   vendorTest("a vendored copy inside another upstream's output folder survives a build and a hook commit", (t) => {
     t.missingScaffoldPatchBuild();
@@ -1502,8 +1342,8 @@ describe("VendorTest", () => {
     expect(status.stderr).toContain("Change vendor for plugin or [output] to.");
   });
 
-  for (const [where, to, link] of [["an ancestor", "lnk/out", "lnk"]] as const) {
-    vendorTest(`output folder cannot be ${where === "itself" ? "a link" : "under a link"}`, (t) => {
+  for (const [to, link] of [["lnk/out", "lnk"]] as const) {
+    vendorTest(`output folder cannot be under a link`, (t) => {
       t.missingScaffoldPatchBuild();
       t.repo.write("real/keep.md", "keep\n");
       symlinkSync("real", join(t.repo.path, link));
@@ -1536,7 +1376,6 @@ describe("VendorTest", () => {
     expect(lstatSync(join(t.repo.path, "skills/d")).isDirectory()).toBe(true);
     expect(sh(["git", "ls-files", "-s", "skills/d"], { cwd: t.repo.path }).stdout).toContain("120000");
   };
-
 
   vendorTest("commit after a link in the output became a folder", (t) => {
     linkBecomesFolder(t);
@@ -1580,7 +1419,6 @@ describe("VendorTest", () => {
       expect(t.pb(["build"], { cwd: t.repo.path, code: 1 }).stderr).toContain("  x\n");
       restored(t, kind, at);
     });
-
   }
 
   for (const kind of ["link"] as const) {
@@ -1623,7 +1461,6 @@ describe("VendorTest", () => {
     });
   }
 
-
   const spellings: [string, (t: VendorCase, to: string) => string][] = [
     ["", (_, to) => to],
   ];
@@ -1661,9 +1498,6 @@ describe("VendorTest", () => {
     }
   }, TIMEOUT);
 
-
-
-
   const readsAsDotPatchbook = [
     [".PATCHBOOK", ".PATCHBOOK"],
   ] as const;
@@ -1680,14 +1514,6 @@ describe("VendorTest", () => {
       }
     });
   }
-
-
-  const gitReadsAsDotGit = [
-    [".git as a folder", "skills/.git"],
-    [".git.", ".git."],
-  ] as const;
-
-
 
   test("init and track reject names git reads as .git in both layouts", () => {
     const t = new Case();
@@ -1755,9 +1581,6 @@ describe("VendorTest", () => {
     }
   }, TIMEOUT);
 
-
-
-
   vendorTest("build never deletes through a link into the patchbook", (t) => {
     t.missingScaffoldPatchBuild();
     t.repo.write("skills/d/retired.md", "hand\n");
@@ -1781,7 +1604,6 @@ describe("VendorTest", () => {
     expect(out.stderr).toContain(".patchbook is a link");
   });
 
-
   test("init rejects a vendored copy at the repo root", () => {
     const t = new VendorCase();
     try {
@@ -1798,7 +1620,6 @@ describe("VendorTest", () => {
     }
   }, TIMEOUT);
 
-
   vendorTest("a remote helper in a cloned config is refused for a store upstream", (t) => {
     const helperRan = markerScript(t, "git-remote-pbtest");
     setRemote(join(t.repo.path, ".patchbook/config.toml"), "pbtest::x");
@@ -1809,7 +1630,6 @@ describe("VendorTest", () => {
     }
     expect(existsSync(helperRan)).toBe(false);
   });
-
 
   const sentinelOf = (t: Case): string => join(t.tmp, "sibling", "keep.txt");
   const plantSentinel = (t: Case): void => {
@@ -1939,14 +1759,6 @@ describe("VendorTest", () => {
     return journal;
   };
 
-
-
-
-
-
-
-
-
   vendorTest("a sync journal whose old/ holds a link out of the repo is left for the user and the link does not reach the vendored copy", (t) => {
     const journal = plantJournal(t, "vendor/extra", true);
     const outside = join(t.tmp, "outside");
@@ -2017,11 +1829,6 @@ describe("VendorTest", () => {
     expect(readdirSync(outside)).toEqual([]);
   });
 
-
-
-
-
-  const gitFile = "gitdir: ../elsewhere\n";
   const nestedGits: [string, string, string, (repo: { path: string }) => void][] = [
     ["a repo of its own", "lib", "lib/.git", (repo) => {
       mkdirSync(join(repo.path, "lib"));
@@ -2078,7 +1885,6 @@ describe("VendorTest", () => {
     });
   }
 
-
   for (const committed of [false]) {
     vendorTest(`status and build refuse a vendored copy that holds a repo of its own ${committed ? "with" : "without"} a commit`, (t) => {
       const extra = new Repo(join(t.tmp, "extra"));
@@ -2100,7 +1906,6 @@ describe("VendorTest", () => {
     });
   }
 
-
   vendorTest("a vendor folder that is a link to a repo is not searched for git", (t) => {
     const outside = new Repo(join(t.tmp, "outside"));
     outside.write("keep.txt", "precious\n");
@@ -2120,10 +1925,6 @@ describe("VendorTest", () => {
     extra.write("a.md", "a\n");
     extra.commit("a");
     return extra;
-  };
-  const nestRepo = (root: string, dir: string): void => {
-    sh(["git", "init", "-q", "-b", "main", join(root, dir)], { cwd: root });
-    writeFileSync(join(root, dir, "wip.txt"), "uncommitted\n");
   };
   const lockOf = (t: VendorCase): string => t.repo.read(".patchbook/upstream.lock");
 
@@ -2287,18 +2088,13 @@ describe("VendorTest", () => {
       expect(existsSync(join(t.repo.path, ".patchbook/sync-extra/old"))).toBe(true);
     });
 
-
     vendorTest("a sync after a killed sync with nothing of yours in the copy still finishes", (t) => {
       killedSync(t);
       t.pb(["sync", "extra"], { cwd: t.repo.path });
       expect(t.repo.read("vendor/extra/b.md")).toBe("b\n");
       noJournal(t);
     });
-
   });
-
-
-
 
   vendorTest("track into a folder that holds exactly upstream's files still works", (t) => {
     const extra = extraAt(t);
@@ -2329,25 +2125,6 @@ describe("VendorTest", () => {
     t.pb(["sync", "extra"], { cwd: t.repo.path });
     expect(t.repo.read("vendor/extra/a.md")).toBe("a\n");
   });
-
-
-
-
-  /** Runs `act` once, just before the first git call whose arguments contain `call`, as a user's own command would while a sync works. */
-  const doDuring = (t: VendorCase, call: string, act: (git: string) => string): void => {
-    const bin = join(t.tmp, "race");
-    mkdirSync(bin, { recursive: true });
-    const git = Bun.which("git")!;
-    const mark = join(t.tmp, "raced");
-    writeFileSync(join(bin, "git"), `#!/bin/sh\ncase "$*" in *"${call}"*) if [ ! -e "${mark}" ]; then touch "${mark}"; ${act(git)}; fi;; esac\nexec ${git} "$@"\n`, { mode: 0o755 });
-    t.env["PATH"] = `${bin}:${t.env["PATH"]}`;
-  };
-  const makeRepoLater = (t: VendorCase) => (git: string): string =>
-    `${git} init -q -b main "${t.repo.path}/vendor/extra/proj" && echo uncommitted > "${t.repo.path}/vendor/extra/proj/wip.txt"`;
-
-
-
-
 
   /** A commit on top of upstream's head whose tree also holds a blob at `path`, which `git add` refuses to stage for a `.git` and only `git mktree` can store. */
   const withBlobAt = (t: Case, up: Repo, path: string): void => {
@@ -2408,8 +2185,6 @@ describe("VendorTest", () => {
     expect(checkedUpstream(out.stdout, "extra")).toMatchObject({ moved: true, files: [], refused: `${refused} Nothing was changed.` });
   });
 
-
-
   describe("an upstream that is not vendored and holds a path git reads as .git", () => {
     const spellings = [".git/config"];
 
@@ -2433,7 +2208,6 @@ describe("VendorTest", () => {
 
     for (const path of spellings) {
       const refused = (name: string): string => `upstream ${name} holds ${path}, which git reads as .git, so a build would put a git repo of its own in your tree. Nothing was changed.`;
-
 
       test(`every command that builds refuses a pin that holds ${path}`, () => {
         const { t, repo, out, good } = dotGitCase();
@@ -2463,7 +2237,6 @@ describe("VendorTest", () => {
         }
       }, TIMEOUT);
     }
-
   });
 
   const exportCase = (path: string | null): { t: Case; repo: Repo } => {
@@ -2532,7 +2305,6 @@ describe("VendorTest", () => {
           t.cleanup();
         }
       }, TIMEOUT);
-
     }
 
     const [path, part] = ["../escape.txt", ".."] as const;
@@ -2580,7 +2352,6 @@ describe("VendorTest", () => {
       }
     }, TIMEOUT);
 
-
     test("a fork init refuses a merge base that holds a climbing path and writes nothing", () => {
       const t = new Case();
       try {
@@ -2626,7 +2397,6 @@ describe("VendorTest", () => {
   });
 
   describe("upstream --export", () => {
-
     for (const path of [".git/config"]) {
       test(`export refuses an upstream that holds ${path} and writes nothing`, () => {
         const { t, repo } = exportCase(path);
@@ -2646,7 +2416,6 @@ describe("VendorTest", () => {
       }, TIMEOUT);
     }
 
-
     test("export refuses a folder that is not empty and writes nothing", () => {
       const { t, repo } = exportCase(null);
       try {
@@ -2663,8 +2432,6 @@ describe("VendorTest", () => {
         t.cleanup();
       }
     }, TIMEOUT);
-
-
   });
 
   test("init refuses an upstream that holds a .git and leaves no patchbook", () => {
@@ -2683,7 +2450,6 @@ describe("VendorTest", () => {
       t.cleanup();
     }
   }, TIMEOUT);
-
 
   const brokenLinks: [string, string, (t: Case, repo: Repo) => string][] = [
     ["out of the repo", "lnk/copy", (t, repo) => (symlinkSync(join(t.tmp, "gone/missing/deep"), join(repo.path, "lnk")), "lnk")],
@@ -2708,7 +2474,6 @@ describe("VendorTest", () => {
         t.cleanup();
       }
     }, TIMEOUT);
-
   }
 
   vendorTest("a config that vendors behind a broken link is refused before sync touches anything", (t) => {
@@ -2725,21 +2490,6 @@ describe("VendorTest", () => {
     expect(tree(t.repo.path)).toEqual(before);
     expect(existsSync(join(t.tmp, "gone"))).toBe(false);
   });
-
-
-
-  const casefold = (): boolean => {
-    const dir = mkdtempSync(join(tmpdir(), "cf"));
-    try {
-      const probe = 'mount -t tmpfs -o casefold=utf8-12.1.0 none "$1" && mkdir "$1/w" && chattr +F "$1/w" && touch "$1/w/aB" && test -e "$1/w/Ab"';
-      return sh(["unshare", "-rm", "sh", "-c", probe, "sh", dir], { cwd: dir, check: false }).code === 0;
-    } catch {
-      return false;
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-
 
   vendorTest("track refuses a vendored copy behind a link out of the repo", (t) => {
     plantSentinel(t);
@@ -2800,7 +2550,6 @@ describe("VendorTest", () => {
     }
   }
 
-
   vendorTest("commit in a refused state records nothing", (t) => {
     t.missingScaffoldPatchBuild();
     t.repo.write("skills/d/retired.md", "hand\n");
@@ -2816,7 +2565,6 @@ describe("VendorTest", () => {
     expect(commit.stderr).not.toContain("fatal");
     expect(tree(t.repo.path)).toEqual(before);
   });
-
 
   vendorTest("commit never writes the build through an output folder linked outside the repo", (t) => {
     t.missingScaffoldPatchBuild();
@@ -2836,7 +2584,6 @@ describe("VendorTest", () => {
     expect(read(join(outside, "SKILL.md"))).toBe(built);
     expect(sh(["git", "rev-parse", "HEAD"], { cwd: t.repo.path }).stdout).toBe(head);
   });
-
 
   vendorTest("record in a refused state records nothing", (t) => {
     t.missingScaffoldPatchBuild();
@@ -2868,9 +2615,6 @@ describe("VendorTest", () => {
       expect(tree(t.repo.path)).toEqual(before);
     }
   });
-
-
-
 });
 
 describe("status and the hook catch what build refuses", () => {
@@ -2901,8 +2645,6 @@ describe("status and the hook catch what build refuses", () => {
       expect(out.stderr).not.toContain("    at ");
     }
   });
-
-
 
   for (const [shown, value] of [["NaN", "NaN"]] as const) {
     vendorTest(`status refuses a check hook whose similarity is ${shown} (#220)`, (t) => {

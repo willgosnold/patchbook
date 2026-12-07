@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { Case, Repo, TIMEOUT, type Run, crashCmd, permissionTest, sh, sourceOnlyDescribe } from "../helpers";
-import { read, isSymlink, tree, checkedUpstream, lockPin, lockNames, withPin, forkOf, ForkCase, forkTest, forkTestOnCaseSensitiveFs, installManager, NOTE_STAGED, SKILL_FILE, AWKWARD, upstreamsOf, repoState, fakeSsh, startingRepo, storeRefs } from "../e2e-fixtures.ts";
+import { Case, Repo, TIMEOUT, type Run, crashCmd, sh, sourceOnlyDescribe } from "../helpers";
+import { read, tree, checkedUpstream, lockPin, lockNames, withPin, forkOf, ForkCase, forkTest, forkTestOnCaseSensitiveFs, SKILL_FILE, AWKWARD, repoState, fakeSsh, startingRepo, storeRefs } from "../e2e-fixtures.ts";
 
 test("clone keeps the destination it was given", () => {
   const t = new Case();
@@ -65,8 +65,6 @@ test("init --path . takes the whole upstream, and a path that climbs out is refu
     t.cleanup();
   }
 }, TIMEOUT);
-
-
 
 test("clone of a patchbook repo starts a patchbook of its own", () => {
   const t = new Case();
@@ -176,7 +174,6 @@ test("clone under a file names the file and writes nothing", () => {
   }
 }, TIMEOUT);
 
-
 test("init refuses an upstream with a .PATCHBOOK folder and writes nothing", () => {
   const t = new Case();
   try {
@@ -250,7 +247,6 @@ describe("a fork that already holds a folder read as .patchbook", () => {
     }
   });
 
-
   const commitWithHook = (t: ForkCase) =>
     sh(["git", "commit", "-qm", "edit"], { cwd: t.fork.path, env: { ...t.env, PATCHBOOK_HOOK: "1", PATCHBOOK_INTENT: "Edit." }, check: false });
 
@@ -273,7 +269,6 @@ describe("a fork that already holds a folder read as .patchbook", () => {
     expect(t.fork.read(folded)).toBe("upstream = true\n");
     expect(read(lock)).toContain(folded);
   });
-
 });
 
 describe("a folded folder inside the upstream folder a fork follows", () => {
@@ -284,7 +279,6 @@ describe("a folded folder inside the upstream folder a fork follows", () => {
     up.commit("start");
     return { up, mine: forkOf(t, up) };
   };
-
 
   test("sync and check name the upstream path", () => {
     const t = new Case();
@@ -302,9 +296,7 @@ describe("a folded folder inside the upstream folder a fork follows", () => {
       t.cleanup();
     }
   }, TIMEOUT);
-
 });
-
 
 test("clone does not run the hooks of a repo it forks", () => {
   const t = new Case();
@@ -330,7 +322,6 @@ test("clone does not run the hooks of a repo it forks", () => {
   }
 }, TIMEOUT);
 
-
 test("a folder init writes awkward values so they read back as given", () => {
   const t = new Case();
   try {
@@ -351,7 +342,6 @@ test("a folder init writes awkward values so they read back as given", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 test("init into patchbook names output to not mount", () => {
   const t = new Case();
@@ -391,9 +381,6 @@ test("init rejects a vendor folder inside the output before it writes anything",
     t.cleanup();
   }
 }, TIMEOUT);
-
-
-
 
 test("an output folder with glob characters builds twice beside a folder it would match", () => {
   const t = new Case();
@@ -444,9 +431,6 @@ test("the commit hook stages only the output file it names when the folder has g
   }
 }, TIMEOUT);
 
-
-
-
 test("an init whose sync fails leaves no patchbook and can be retried", () => {
   const t = new Case();
   try {
@@ -466,7 +450,6 @@ test("an init whose sync fails leaves no patchbook and can be retried", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 for (const again of ["another URL"]) {
   test(`a fork init that fails changes nothing so a retry with ${again} runs like a first init`, () => {
@@ -545,7 +528,7 @@ for (const [how, remote, given] of [
       const base = up.commit("start");
       const fork = forkOf(t, up);
       sh(["git", "config", `url.${t.tmp}/.insteadOf`, "alias:"], { cwd: fork.path });
-      sh(["git", "remote", "add", "upstream", remote(up.path)], { cwd: fork.path });
+      sh(["git", "remote", "add", "upstream", remote()], { cwd: fork.path });
       const init = t.pb(["init", "--upstream", given(up.path)], { cwd: fork.path });
       expect(init.stdout).toContain(`pinned upstream at ${base.slice(0, 7)}`);
       expect(fork.read(".patchbook/config.toml")).toContain(`remote = "${resolve(realpathSync(fork.path), given(up.path))}"`);
@@ -554,7 +537,6 @@ for (const [how, remote, given] of [
     }
   }, TIMEOUT);
 }
-
 
 test("a fork init names a fix for an upstream remote with no URL", () => {
   const t = new Case();
@@ -578,8 +560,6 @@ test("a fork init names a fix for an upstream remote with no URL", () => {
   }
 }, TIMEOUT);
 
-
-
 test("a fork init from a subfolder takes a relative upstream from where it ran", () => {
   for (const hasRemote of [true, false]) {
     const t = new Case();
@@ -599,10 +579,6 @@ test("a fork init from a subfolder takes a relative upstream from where it ran",
     }
   }
 }, TIMEOUT);
-
-
-
-
 
 for (const [how, hasRemote] of [["unreachable remote", true]] as const) {
   test(`a fork init with an ${how} does not print the password`, () => {
@@ -687,7 +663,6 @@ test("clone and init name the upstream after the host of a URL with no path", ()
   }
 }, TIMEOUT);
 
-
 for (const [how, dir, given] of [
   ["\".\" at the root", "", () => "."],
   ["a linked worktree", "", () => "../worktree"],
@@ -705,7 +680,7 @@ for (const [how, dir, given] of [
       sh(["git", "config", `url.${fork.path}.insteadOf`, "self:"], { cwd: fork.path });
       symlinkSync(fork.path, `${fork.path}-self.git`);
       symlinkSync(fork.path, join(fork.path, "]"));
-      const refused = t.pb(["init", "--upstream", given(fork.path)], { cwd: join(fork.path, dir), code: 1 });
+      const refused = t.pb(["init", "--upstream", given()], { cwd: join(fork.path, dir), code: 1 });
       expect(refused.stderr).toContain("is this repo");
       expect(existsSync(join(fork.path, ".patchbook"))).toBe(false);
       expect(sh(["git", "remote"], { cwd: fork.path }).stdout.trim()).toBe("origin");
@@ -726,12 +701,9 @@ for (const [how, remote] of [
       const base = up.commit("start");
       sh(["git", "clone", "-q", up.path, "fork"], { cwd: t.tmp });
       const fork = new Repo(join(t.tmp, "fork"));
-      const alias = remote(fork.path) === "self:";
-      if (alias) sh(["git", "config", `url.${fork.path}.insteadOf`, "self:"], { cwd: fork.path });
-      if (alias) sh(["git", "config", `url.${up.path}.insteadOf`, fork.path], { cwd: fork.path });
-      sh(["git", "remote", "add", "upstream", remote(fork.path)], { cwd: fork.path });
+      sh(["git", "remote", "add", "upstream", remote()], { cwd: fork.path });
       const refused = t.pb(["init", "--upstream", up.path], { cwd: fork.path, code: 1 });
-      expect(refused.stderr).toContain(`the upstream remote fetches this repo (${alias ? fork.path : remote(fork.path)})`);
+      expect(refused.stderr).toContain(`the upstream remote fetches this repo (${remote()})`);
       expect(existsSync(join(fork.path, ".patchbook"))).toBe(false);
       const fix = /^.*To follow .*?: (git config --replace-all remote\.upstream\.url .*)$/m.exec(refused.stderr)?.[1];
       sh(["sh", "-c", fix!], { cwd: fork.path });
@@ -741,7 +713,6 @@ for (const [how, remote] of [
     }
   }, TIMEOUT);
 }
-
 
 for (const [how, stale] of [["a url before it", true]] as const) {
   test(`a fork init records the remote URL after an empty one with ${how}`, () => {
@@ -782,7 +753,6 @@ test("a fork init refuses an upstream remote whose URL is the name of another re
   }
 }, TIMEOUT);
 
-
 test("init loads hooks.ts before it writes anything", () => {
   const t = new Case();
   try {
@@ -801,7 +771,6 @@ test("init loads hooks.ts before it writes anything", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 for (const layout of ["fork"]) {
   test(`a ${layout} init that cannot write its series leaves commits working and can be retried`, () => {
@@ -828,8 +797,6 @@ for (const layout of ["fork"]) {
   }, TIMEOUT);
 }
 
-
-
 test("init refuses a patchbook that is a link", () => {
   const t = new Case();
   try {
@@ -848,9 +815,6 @@ test("init refuses a patchbook that is a link", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
-
-
 
 for (const path of [".patchbook"]) {
   test(`init refuses a dangling link at ${path} and writes nothing`, () => {
@@ -903,7 +867,6 @@ for (const layout of ["fork"]) {
     }
   }, TIMEOUT);
 }
-
 
 test("init in a repo that shares no commit with --upstream says so and points at the folder layout", () => {
   const t = new Case();
@@ -970,8 +933,6 @@ for (const [step, layouts, failure, block] of INIT_STEPS) {
   }
 }
 
-
-
 sourceOnlyDescribe("init stopped by a preload", () => {
   const preloaded = (t: Case, cwd: string, env: Record<string, string>, args: string[]): Run =>
     sh([...crashCmd(), ...args], { cwd, env: { ...t.env, PATCHBOOK_HOOK: "", ...env }, check: false });
@@ -996,7 +957,6 @@ sourceOnlyDescribe("init stopped by a preload", () => {
       }, TIMEOUT);
     }
   }
-
 
   test("a retried fork init records the skill a killed first run left on disk", () => {
     const t = new Case();

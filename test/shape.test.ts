@@ -44,7 +44,6 @@ describe("readJson", () => {
     expect(refusal(() => readJson("<<<<<<< HEAD", Doc, "f.json"))).toBe('f.json isn\'t JSON: line 1, column 1: "<<<<<<<" is not a JSON value.');
   });
 
-
   const notJson: [string, string, string][] = [
     ["a trailing comma", '{\n  "a": 1,\n}', 'line 3, column 1: expected a key in double quotes, not "}"'],
     ["a key in single quotes", "{'a': 1}", 'line 1, column 2: expected a key in double quotes, not "\'"'],
@@ -81,9 +80,6 @@ describe("readJson", () => {
     expect(refusal(() => readJson('{"name": [], "tags": [], "on": 1}', Doc, "f.json"))).toBe("f.json: name must be a string, not a list.");
   });
 
-
-
-
   test("takes __proto__ in a file as an ordinary key", () => {
     const One = object({ name: string });
     expect(refusal(() => readJson('{"__proto__": 1}', One, "f.json"))).toBe("f.json: name is missing.");
@@ -99,7 +95,6 @@ describe("count", () => {
     expect(readJson('{"n": 0}', Doc, "f.json")).toEqual({ n: 0 });
     expect(readJson('{"n": 3}', Doc, "f.json")).toEqual({ n: 3 });
   });
-
 
   test("refuses a fraction, a negative and a string", () => {
     expect(refusal(() => readJson('{"n": 1.5}', Doc, "f.json"))).toBe("f.json: n must be a whole number from 0, not 1.5.");
@@ -137,7 +132,6 @@ describe("named", () => {
   test("keeps the list's order", () => {
     expect(readJson('{"upstreams": [{"name": "b"}, {"name": "a"}]}', Doc, "f.json").upstreams.map((u) => u.name)).toEqual(["b", "a"]);
   });
-
 });
 
 describe("versioned", () => {
@@ -148,7 +142,6 @@ describe("versioned", () => {
     expect(read).toEqual({ version: 2, n: 1 });
     expect(Object.keys(read)).toEqual(["version", "n"]);
   });
-
 
   test("refuses an older and a newer version before anything else", () => {
     expect(refusal(() => readJson('{"version": 1, "n": "x"}', Doc, "f.json"))).toBe("f.json is version 1, and this patchbook reads version 2.");

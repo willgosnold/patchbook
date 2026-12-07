@@ -2,7 +2,7 @@
 // partway, `check` before a pin, the hook inside another tool's pre-commit, and paragraph planning.
 
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckJson, UpstreamCheck, UpstreamLock } from "../src/api.ts";
 import { shellQuote as q } from "../src/lib/proc.ts";
@@ -178,7 +178,6 @@ describe("the codex provider", () => {
     t.fake("codex", answer("codex-shout", "Shout the second line."));
     t.edit();
     const out = t.record().stdout;
-    const args = t.args("codex");
     const prompt = read(join(t.tmp, "codex.prompt"));
     expect(prompt).toContain("disk/app.txt");
     expect(prompt).toContain("-two\n+TWO");
@@ -190,7 +189,6 @@ describe("the codex provider", () => {
     expect(t.called("claude")).toBe(false);
   });
 
-
   forkTest("a name given to record wins over the one codex picks", (t) => {
     t.env["PATCHBOOK_PROVIDER"] = "codex";
     t.fake("codex", JSON.stringify({ change: "codex-pick", intent: "Shout the second line." }));
@@ -200,7 +198,6 @@ describe("the codex provider", () => {
     expect(t.fork.read(".patchbook/changes/mine/CHANGE.md")).toContain("intent: Shout the second line.");
     expect(read(join(t.tmp, "codex.prompt"))).toContain('For these edits: they are a new change called mine. Write its intent in "intent".');
   });
-
 
   for (const reply of [
     "I could not decide.",
@@ -224,7 +221,6 @@ describe("the codex provider", () => {
   }
 });
 
-
 describe("the model CLI patchbook picks when no provider is set", () => {
   for (const [installed, picked] of [
     [["codex"], "codex"],
@@ -240,7 +236,6 @@ describe("the model CLI patchbook picks when no provider is set", () => {
       for (const name of installed) expect(t.called(name)).toBe(name === picked);
     });
   }
-
 });
 
 describe("a sync that fails partway", () => {
@@ -256,8 +251,6 @@ describe("a sync that fails partway", () => {
     expect(t.lock()["beta"]).toEqual(before["beta"]!);
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
   });
-
-
 });
 
 describe("check before a pin", () => {
@@ -275,8 +268,6 @@ describe("check before a pin", () => {
     expect(existsSync(join(t.repo.path, ".patchbook/last-sync.json"))).toBe(false);
   });
 
-
-
   duoTest("an upstream with no pin that can't be reached fails and is named", (t) => {
     t.followBetaByHand();
     t.loseBeta();
@@ -284,7 +275,6 @@ describe("check before a pin", () => {
     expect(failed.stderr).toContain(t.beta.path);
     expect(failed.stdout).toBe("");
   });
-
 });
 
 describe("the hook inside another tool's pre-commit", () => {
@@ -317,9 +307,6 @@ git diff --cached --name-only > ${q(join(t.tmp, "staged.txt"))}
     expect(sh(["git", "status", "--porcelain"], { cwd: t.fork.path }).stdout).toBe("");
     expect(read(hook)).toBe(script);
   });
-
-
-
 });
 
 /** A folder-layout repo over an upstream guide with five paragraphs, one of which names Cursor and is patched. */
@@ -385,7 +372,6 @@ describe("planning paragraph edits", () => {
     expect(t.repo.read(t.guide)).toContain("Open T3 and say hello. Smile.");
   });
 
-
   docTest("an edit across two neighbouring paragraphs goes into the first one's entry and empties the second's", (t) => {
     t.edit("Then wave.\n\nThen sit.", "Then wave and sit.");
     const out = t.record(["--intent", "Merge the last two steps."]).stdout;
@@ -400,7 +386,6 @@ describe("planning paragraph edits", () => {
     expect(t.pb(["status"], { cwd: t.repo.path }).stdout).toContain("no problems");
   });
 
-
   docTest("an edit to a paragraph upstream wrote gets a new entry with the model's intent", (t) => {
     t.edit("Then wave.", "Then wave twice.");
     const out = t.record().stdout;
@@ -409,7 +394,6 @@ describe("planning paragraph edits", () => {
     expect(read(join(t.tmp, "prompt.txt"))).toContain("upstream/guide.md");
     expect(t.changes()).toEqual([]);
   });
-
 
   docTest("a paragraph put back as upstream wrote it loses its entry", (t) => {
     t.edit("Open T3 and say hello.", "Open Cursor and say hello.");

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { paste } from "../paste.ts";
-import { CALLS, CMD, Case, Repo, TIMEOUT, type Run, lefthookCommand, lefthookJob, lefthookJsonCommand, lefthookTomlCommand, permissionTest, PRE_COMMIT_RUNS_ALWAYS, preCommitHook, quoted, sh, splitWords, words } from "../helpers";
+import { CALLS, CMD, Case, Repo, TIMEOUT, type Run, lefthookCommand, permissionTest, PRE_COMMIT_RUNS_ALWAYS, preCommitHook, quoted, sh, splitWords, words } from "../helpers";
 import { read, tree, forkOf, installManager, NOTE_STAGED, forkWith, withHook, committedFiles } from "../e2e-fixtures.ts";
 
 for (const layout of ["fork"]) {
@@ -31,7 +31,6 @@ for (const layout of ["fork"]) {
   });
 }
 
-
 permissionTest("init warns and completes when it cannot edit a read-only husky hook", () => {
   const t = new Case();
   try {
@@ -57,9 +56,6 @@ permissionTest("init warns and completes when it cannot edit a read-only husky h
     t.cleanup();
   }
 });
-
-
-
 
 test("init puts patchbook first in a husky hook", () => {
   const t = new Case();
@@ -99,10 +95,6 @@ const GUARD = [
 const indent = (text: string, spaces: number): string => text.replace(/^(?=.)/gm, " ".repeat(spaces));
 
 const LEFTHOOK_SNIPPET = `pre-commit:\n  commands:\n    patchbook:\n      priority: 1\n      run: |\n${indent(GUARD, 8)}`;
-
-const LEFTHOOK_TOML_SNIPPET = `[pre-commit.commands.patchbook]\npriority = 1\nrun = '''\n${GUARD}'''\n`;
-
-const LEFTHOOK_JSON_SNIPPET = `{\n  "pre-commit": {\n    "commands": {\n      "patchbook": {\n        "priority": 1,\n        "run": ${JSON.stringify(GUARD)}\n      }\n    }\n  }\n}\n`;
 
 const PRE_COMMIT_SNIPPET = `repos:
   - repo: local
@@ -155,7 +147,6 @@ for (const [config, { snippet, dispatcher }] of Object.entries(SNIPPETS)) {
     }
   }, TIMEOUT);
 }
-
 
 test("hook install prints the advice when a second lefthook name is a symlink to the same file", () => {
   const t = new Case();
@@ -313,7 +304,6 @@ const PASTES: Paste[] = [
   },
 ];
 
-
 for (const { name, config, existing, parse, check } of PASTES) {
   test(`hook install prints what goes into ${config} with ${name}`, () => {
     const t = new Case();
@@ -465,7 +455,6 @@ for (const [config, existing] of [
   }, TIMEOUT);
 }
 
-
 const SOMEONE_ELSES = "echo mine";
 
 const COLLISIONS: [string, string, string, string][] = [
@@ -503,13 +492,6 @@ test("hook install checks a post hook for its own call, not for the pre-commit o
     t.cleanup();
   }
 }, TIMEOUT);
-
-const ECHOED = `echo "patchbook hook run"`;
-const NOT_RUNNING: [string, string, string][] = [
-  ["a local pre-commit hook", ".pre-commit-config.yaml", preCommitHook("diagnostic", quoted(ECHOED))],
-];
-
-
 
 const GENERATED = lefthookCommand("pre-commit", "patchbook", CALLS["pre-commit"]);
 
@@ -553,7 +535,6 @@ test("hook install checks a post hook's own call, not an echo of it", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 const POST_MERGE_HOOK = "      - id: merged\n        name: merged\n        entry: patchbook hook build\n        language: system\n        pass_filenames: false\n        always_run: true\n";
 const commitHook = preCommitHook("record", "patchbook hook run", PRE_COMMIT_RUNS_ALWAYS + "        stages: [commit]\n");
@@ -669,7 +650,6 @@ for (const [name, existing] of [["a document end marker", "colors: false\n...\n"
   }, TIMEOUT);
 }
 
-
 test("hook install in a repo nested in a fork fails instead of installing nothing", () => {
   const t = new Case();
   try {
@@ -725,7 +705,6 @@ test("clone keeps the bytes of a hook that is not UTF-8", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 test("a hook script in the tree does not hide another tool's git hook", () => {
   const t = new Case();
@@ -786,7 +765,6 @@ test("a commented patchbook line does not count as running it", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 test("init in a fork stages the series with the hook change", () => {
   const t = new Case();
@@ -860,7 +838,6 @@ test("hook kept by pre-commit's migration mode without the patchbook check is re
   }
 }, TIMEOUT);
 
-
 test("clone does not write through a linked hook folder", () => {
   const t = new Case();
   try {
@@ -879,8 +856,6 @@ test("clone does not write through a linked hook folder", () => {
     t.cleanup();
   }
 }, TIMEOUT);
-
-
 
 test("hook install puts patchbook first in a husky folder below the root", () => {
   const t = new Case();
@@ -949,7 +924,6 @@ test("a pre-commit dispatcher that mentions lefthook is still pre-commit's", () 
     t.cleanup();
   }
 }, TIMEOUT);
-
 
 const hookFile = (repo: Repo) => join(repo.path, ".git/hooks/pre-commit");
 
@@ -1026,25 +1000,6 @@ test("hook status says which hook git runs and whether it calls patchbook", () =
   }
 }, TIMEOUT);
 
-/** Each config shape, and whether the manager would run `patchbook hook run` from it on every commit. */
-const CONFIG_SHAPES = {
-  "lefthook.yml": {
-    dispatcher: LEFTHOOK_DISPATCHER,
-    shapes: [
-      ["an echo of the call", lefthookCommand("pre-commit", "diagnostic", 'echo "patchbook hook run"'), false],
-      ["the call", lefthookCommand("pre-commit", "patchbook", "patchbook hook run"), true],
-    ],
-  },
-  ".pre-commit-config.yaml": {
-    dispatcher: PRE_COMMIT_DISPATCHER,
-    shapes: [
-      ["an echo of the call", preCommitHook("diagnostic", "echo patchbook hook run"), false],
-      ["the call", preCommitHook("patchbook", "patchbook hook run"), true],
-    ],
-  },
-} as const;
-
-
 test("hook status says when git runs no hook and does not write one", () => {
   const t = new Case();
   try {
@@ -1091,7 +1046,6 @@ test("hook status says when git ignores a hook that is not executable", () => {
   }
 }, TIMEOUT);
 
-
 const SWITCHES = ["user config"] as const;
 
 function hookOffBy(t: Case, how: (typeof SWITCHES)[number]): (args: string[], cwd: string) => Run {
@@ -1101,7 +1055,6 @@ function hookOffBy(t: Case, how: (typeof SWITCHES)[number]): (args: string[], cw
   }
   return (args, cwd) => sh([...CMD, ...args], { cwd, env: { ...t.env, PATCHBOOK_HOOK: "0" } });
 }
-
 
 test("clone says the hook records only when it was installed", () => {
   const t = new Case();
@@ -1193,8 +1146,6 @@ for (const how of ["user config"] as const) {
       t.cleanup();
     }
   }, TIMEOUT);
-
-
 }
 
 test("hook run never installs or writes a hook", () => {
@@ -1282,7 +1233,6 @@ function hookTest(name: string, body: (t: Case) => void): void {
   }, TIMEOUT);
 }
 
-
 function shoutFork(t: Case): Repo {
   const fork = forkWith(t, {});
   fork.write("app.txt", "one\nTWO\n");
@@ -1302,8 +1252,6 @@ hookTest("untracked files the build does not read in changes/ and blocks/ do not
   expect(committedFiles(fork).filter((p) => JUNK.includes(p))).toEqual([]);
   expect(sh(["git", "status", "--porcelain", "-uall"], { cwd: fork.path }).stdout).toBe(JUNK.map((p) => `?? ${p}\n`).join(""));
 });
-
-
 
 hookTest("a modified tracked file in changes/ still stops a commit", (t) => {
   const fork = shoutFork(t);

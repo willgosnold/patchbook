@@ -71,9 +71,7 @@ describe("IntentWithoutAModelTest", () => {
       expect(changeText(t, "add-extra-txt")).toContain("- add extra.txt");
       expectByPatchbook(t, "add-extra-txt", "Adds extra.txt.");
     });
-
   }
-
 
   forkTest("record names patchbook's change from its edits, clear of the other names, and never joins an existing change", (t) => {
     t.recordFeature();
@@ -88,7 +86,6 @@ describe("IntentWithoutAModelTest", () => {
     expect(changeText(t, "add-more-txt")).toContain("intent: Ship other.txt.\n");
     expect(changeText(t, "add-more-txt-2")).toContain("- add more.txt");
   });
-
 
   forkTest("record writes patchbook's intent again for a change it adds to while the model still fails", (t) => {
     breakModel(t, "exit");
@@ -110,7 +107,6 @@ describe("IntentWithoutAModelTest", () => {
     expect(t.pb(["status"], { cwd: t.fork.path }).stdout).toContain("no problems");
   });
 
-
   for (const [what, picked, said, rewrote] of [
     ["a new name", "louder", "louder: Make it louder.\n", ""],
   ] as const) {
@@ -120,7 +116,6 @@ describe("IntentWithoutAModelTest", () => {
       t.fork.write("more.txt", "more\n");
       expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toBe(said + "add      more.txt\n" + rewrote);
     });
-
   }
 
   forkTest("record writes patchbook's intent again for a change it takes an edit out of", (t) => {
@@ -176,7 +171,6 @@ describe("IntentWithoutAModelTest", () => {
     expect(alive()).toBe(false);
   });
 
-
   describe("provider none", () => {
     const marker = (t: Case): string => {
       const file = join(t.tmp, "model-ran");
@@ -193,23 +187,14 @@ describe("IntentWithoutAModelTest", () => {
       expect(existsSync(ran)).toBe(false);
       expectByPatchbook(t, "add-extra-txt", "Adds extra.txt.");
     });
-
-
-
   });
 
   describe("intent.timeout", () => {
-
-
-
-
     forkTest("a timeout that is not a whole number of milliseconds still calls the model", (t) => {
       t.env["PATCHBOOK_INTENT_TIMEOUT"] = "2.01";
       t.fork.write("extra.txt", "ours\n");
       expect(t.pb(["record"], { cwd: t.fork.path }).stdout).toBe("shout: Shout the second line.\nadd      extra.txt\n");
     });
-
-
   });
 
   describe("patchbook intent", () => {
@@ -262,7 +247,6 @@ describe("IntentWithoutAModelTest", () => {
       clean(t);
     });
 
-
     forkTest("intent with a failing model for the second change writes neither", (t) => {
       const restore = byPatchbook(t);
       t.fork.write("third.txt", "third\n");
@@ -284,8 +268,6 @@ describe("IntentWithoutAModelTest", () => {
       expect(existsSync(join(t.tmp, "prompt.txt"))).toBe(false);
       expect(tree(t.fork.path)).toEqual(before);
     });
-
-
   });
 
   describe("block entries", () => {
@@ -304,8 +286,6 @@ describe("IntentWithoutAModelTest", () => {
       t.pb(["build"], { cwd: t.repo.path });
       expect(t.repo.read("skills/hello/SKILL.md")).toContain("Then wave twice.");
     };
-
-
 
     vendorTest("record writes a different intent for each new paragraph entry when the model fails", (t) => {
       const entries = t.missingScaffoldPatchBuild();
@@ -346,7 +326,6 @@ describe("IntentWithoutAModelTest", () => {
         + `intent   may be stale: ${LABEL} \\(the given intent doesn't replace an entry intent someone wrote\\)\\. Edit them by hand to cover these edits\\n$`));
     });
 
-
     const SKILL = "skills/hello/SKILL.md";
     const editAgain = (t: VendorCase): void => t.repo.write(SKILL, t.repo.read(SKILL).replace("Then wave twice.", "Then wave thrice."));
     const expectGiven = (t: VendorCase, entries: string, what: string): void => {
@@ -367,10 +346,6 @@ describe("IntentWithoutAModelTest", () => {
       expectGiven(t, entries, "Mine after.");
     });
 
-
-
-
-
     vendorTest("a later record with the model replaces the intent patchbook wrote for an entry", (t) => {
       const entries = edit(t);
       const restore = breakModel(t, "exit");
@@ -384,7 +359,6 @@ describe("IntentWithoutAModelTest", () => {
       expect(status(t)).not.toContain("note");
     });
 
-
     vendorTest("an edit of the label to intent: makes an entry's intent someone's", (t) => {
       const entries = edit(t);
       breakModel(t, "exit");
@@ -396,7 +370,6 @@ describe("IntentWithoutAModelTest", () => {
       expect(read(entries)).toContain("intent: Mine.\n");
       expectBuilds(t);
     });
-
 
     vendorTest("intent fills an empty entry and replaces patchbook's intent of a change and an entry together", (t) => {
       const entries = edit(t);
@@ -423,7 +396,6 @@ describe("IntentWithoutAModelTest", () => {
       t.pb(["build"], { cwd: t.repo.path });
     });
 
-
     vendorTest("intent with no model says how to write each change's and entry's intent by hand, and that works (#354)", (t) => {
       const entries = edit(t);
       t.repo.write("skills/hello/notes.txt", "added by hand\n");
@@ -444,7 +416,6 @@ describe("IntentWithoutAModelTest", () => {
       expect(status(t)).not.toContain("note");
       expectBuilds(t);
     });
-
 
     vendorTest("record gives an updated entry whose intent was empty an intent patchbook wrote when the model fails (#349)", (t) => {
       const entries = t.missingScaffoldPatchBuild();
@@ -481,7 +452,6 @@ describe("IntentWithoutAModelTest", () => {
       ]);
     });
 
-
     forkTest("codex runs read-only and ephemeral", (t) => {
       fakeReplying(t, "codex", REPLY);
       t.env["PATCHBOOK_PROVIDER"] = "codex";
@@ -499,7 +469,6 @@ describe("IntentWithoutAModelTest", () => {
       ["an intent with a closing brace", '{"change": "louder", "intent": "Close the } in the header."}', "louder: Close the } in the header."],
     ];
     for (const [what, reply, line] of USABLE) {
-
       forkTest(`hook takes the name and intent from ${what}`, (t) => {
         fakeReplying(t, "claude", reply);
         t.fork.write("extra.txt", "ours\n");
@@ -529,9 +498,7 @@ describe("IntentWithoutAModelTest", () => {
         expect(run.stdout).toMatch(/^add-extra-txt: Adds extra\.txt\.\nadd      extra\.txt\nintent   by patchbook for add-extra-txt \(claude didn't return a usable name and intent: claude's reply[^\n]+\)\. To replace it, run `patchbook intent add-extra-txt` or edit its line to `intent: <yours>`\n$/);
         expectByPatchbook(t, "add-extra-txt", "Adds extra.txt.");
       });
-
     }
-
 
   });
 });
@@ -595,15 +562,13 @@ describe("StaleIntentTest", () => {
     expect(prompts()).toHaveLength(1);
   });
 
-
-  for (const [what, setUp, args, calls, said] of [
-    ["a failing model", () => {}, [], 1, "claude failed: \"fake claude: offline\""],
-    ["a given intent", () => {}, ["--intent", "Make it louder."], 0, "the given intent is for the change being recorded"],
+  for (const [what, args, calls, said] of [
+    ["a failing model", [], 1, "claude failed: \"fake claude: offline\""],
+    ["a given intent", ["--intent", "Make it louder."], 0, "the given intent is for the change being recorded"],
   ] as const) {
     forkTest(`with ${what}, an edit to a file a change owns keeps its intent and says it may be stale`, (t) => {
       t.recordFeature();
       const prompts = model(t, what === "a failing model" ? null : reply(null, { feature: "Not this." }));
-      setUp(t);
       t.fork.write("app.txt", t.fork.read("app.txt").replaceAll("three", "THREE"));
       const out = t.pb(["record", ...args], { cwd: t.fork.path }).stdout;
       expect(out).toContain(`intent   may be stale: feature (${said}). Edit them by hand to cover these edits\n`);

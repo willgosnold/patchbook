@@ -106,7 +106,6 @@ test("init and track still take an ssh URL with only a user name", () => {
   }
 }, TIMEOUT);
 
-
 const unreachable = [
   ["a password", "https://user:s3cretpw@127.0.0.1:1/x.git"],
 ] as const;
