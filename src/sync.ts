@@ -588,7 +588,8 @@ function recover(book: Book, u: Upstream): void {
     const wrote = lexists(join(j, "lock"));
     const torn = now === null && wrote;
     if (!rewrite && now === to) {
-      if (added) u.settle(added, to.split(" ")[0]!);
+      // That sync finished, so its pin is kept now, never left to the outcome of the run that recovers it.
+      if (added) u.promote(added, to.split(" ")[0]!);
       return drop(j);
     }
     if (now !== from && !torn) {

@@ -240,8 +240,8 @@ export class Upstream {
     else this.promote(ref, commit);
   }
 
-  /** A pin whose keep fails stays held, which gc respects as well. */
-  private promote(ref: string, commit: string): void {
+  /** Keep `commit` for good and drop its hold. A pin whose keep fails stays held, which gc respects as well. */
+  promote(ref: string, commit: string): void {
     try {
       this.keep(commit);
     } catch (e) {

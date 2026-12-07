@@ -216,3 +216,38 @@ describe("a failed run that shares its commit with nobody", () => {
     }
   }, TIMEOUT);
 });
+
+describe("a sync killed after it wrote the pin", () => {
+  test("keeps that pin when a later track recovers it and then fails", () => {
+    const t = new Case();
+    try {
+      const lib = new Repo(join(t.tmp, "lib"));
+      lib.write("a.txt", "one\n");
+      lib.commit("one");
+      const one = folderRepo(t, "one", lib);
+      lib.write("a.txt", "two\n");
+      const head = lib.commit("two");
+      const bin = join(t.tmp, "kill-bin");
+      mkdirSync(bin, { recursive: true });
+      const git = sh(["sh", "-c", "command -v git"], { cwd: t.tmp }).stdout.trim();
+      writeFileSync(join(bin, "git"), `#!/bin/sh\ncase "$*" in *"update-ref refs/patchbook/pins/${head}"*) kill -9 $PPID; exit 1;; esac\nexec '${git}' "$@"\n`, { mode: 0o755 });
+      const path = t.env["PATH"]!;
+      t.env["PATH"] = `${bin}:${path}`;
+      expect(t.pb(["sync"], { cwd: one.path, code: null }).code).not.toBe(0);
+      t.env["PATH"] = path;
+      expect(pinOf(one)).toBe(head);
+      expect(existsSync(join(one.path, ".patchbook/sync-lib"))).toBe(true);
+      const other = new Repo(join(t.tmp, "other"));
+      other.write("b.txt", "b\n");
+      other.commit("b");
+      t.pb(["track", "other", other.path, "--branch", "nosuch"], { cwd: one.path, code: 1 });
+      const store = readdirSync(join(t.tmp, "store/upstreams")).map((d) => join(t.tmp, "store/upstreams", d)).find((s) => inStore(s, head))!;
+      gc(store);
+      expect(inStore(store, head)).toBe(true);
+      rmSync(lib.path, { recursive: true });
+      expect(t.pb(["upstream", "lib", "a.txt"], { cwd: one.path }).stdout).toBe("two\n");
+    } finally {
+      t.cleanup();
+    }
+  }, TIMEOUT);
+});
