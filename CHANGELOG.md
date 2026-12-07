@@ -8,7 +8,7 @@ The hand-written part of each release's notes. GitHub's generated notes list the
 
 These changes can break a script, a hook or a teammate on an older version:
 
-- `init --output-from` without `--output-to` is a usage error, and so is an empty argument such as `scaffold ""`, `sync ""` or `clone <url> ""`. Both exit 2 and used to exit 0. `record ""` and `config <name> ""` still work (#264, #265).
+- `init --output-from` without `--output-to` is a usage error, and so is an empty argument such as `scaffold ""`, `sync ""` or `clone <url> ""`. Both exit 2 and used to exit 0. `record ""` and `config <name> ""` still work. `init --vendor` without `--output-to` is a usage error too, and exits 2 where it used to exit 1, with the same explanation (#264, #265, #435).
 - A repo whose output or vendor folder has a name that Windows or macOS opens as `.patchbook`, such as `PATCHB~1` or `.patchbook:x`, now fails `build` and `status` with `is inside .patchbook`. Rename the folder before you upgrade (#386, #166).
 - `clone`, `init` and `track` refuse two kinds of upstream URL that git accepts, because patchbook can't tell them apart from a misplaced password: an scp-style URL with an `@` in its path, such as `git@host:a@b`, and an `ssh://` URL with a `:` before an `@` in its path (#225, #250).
 - In `check` JSON, an upstream's entry can hold a new `refused` field. The JSON stays at version 2 (#211).

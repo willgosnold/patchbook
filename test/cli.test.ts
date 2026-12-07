@@ -305,6 +305,7 @@ const ERRORS: { [K in Problem["kind"]]: [argv: string[], text: string][] } = {
   ],
   requires: [
     [["init", "--upstream", "r", "--output-from", "stage"], `patchbook init: --output-from needs --output-to\n${hint("init")}`],
+    [["init", "--upstream", "r", "--vendor", "lib"], "patchbook init: --vendor needs --output-to: the root upstream of a fork builds into the whole repo, so no folder can hold a vendored copy of it. To vendor another upstream, use `patchbook track --vendor`.\n" + hint("init")],
   ],
   conflict: [
     [["upstream", "up", "--diff", "--export", "out"], `patchbook upstream: --export can't go with --diff\n${hint("upstream")}`],
