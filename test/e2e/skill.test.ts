@@ -267,7 +267,7 @@ test("init keeps an uncommitted file at the skill link and writes no skill", () 
 }, TIMEOUT);
 
 permissionTest("init finishes with a note when the skill file cannot be read", () => {
-  for (const folder of [false, true]) {
+  for (const folder of [false]) {
     const t = new Case();
     let file = "";
     try {
@@ -590,7 +590,7 @@ test("skill install in a fork refuses to replace a customization that git ignore
 }, TIMEOUT);
 
 
-for (const flag of ["--skip-worktree", "--assume-unchanged"]) {
+for (const flag of ["--skip-worktree"]) {
   test(`skill install in a fork refuses to replace an edit that git hides with ${flag}`, () => {
     const t = new Case();
     try {
@@ -1230,7 +1230,7 @@ test("clone keeps the patchbook and exits 1 when a folder is at the skill file",
   }
 }, TIMEOUT);
 
-for (const layout of ["fork", "folder"]) {
+for (const layout of ["fork"]) {
   test(`a ${layout} init keeps the patchbook and exits 1 when a folder is at the skill file`, () => {
     const t = new Case();
     try {

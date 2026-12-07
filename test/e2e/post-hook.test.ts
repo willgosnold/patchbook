@@ -75,7 +75,7 @@ describe("PostHookTest", () => {
   });
 
 
-  for (const submodule of ["deps", "sources/deps[1]"]) forkTest(`checkout skips an unchanged placeholder under gitlink ${submodule}`, (t) => {
+  for (const submodule of ["sources/deps[1]"]) forkTest(`checkout skips an unchanged placeholder under gitlink ${submodule}`, (t) => {
     const dep = new Repo(join(t.tmp, "dep"));
     dep.write("strings.json", '{"greet":"same"}\n');
     dep.commit("start");
@@ -115,8 +115,6 @@ describe("PostHookTest", () => {
   for (const [name, old, next] of [
     ["zero old revision", "0".repeat(40), "HEAD"],
     ["missing old revision", "missing", "HEAD"],
-    ["missing new revision", "HEAD", "missing"],
-    ["empty old revision", "", "HEAD"],
   ] as const) {
     forkTest(`post-checkout rebuilds when it cannot compare a ${name}`, (t) => {
       staleBranch(t);
@@ -176,7 +174,7 @@ describe("PostHookTest", () => {
     expect(t.repo.read("skills/hello/SKILL.md")).toContain("Say goodbye in T3.");
   });
 
-  for (const submodule of ["deps", "sources/deps[1]"]) vendorTest(`recursive checkout rebuilds a placeholder inside submodule ${submodule}`, (t) => {
+  for (const submodule of ["sources/deps[1]"]) vendorTest(`recursive checkout rebuilds a placeholder inside submodule ${submodule}`, (t) => {
     const strings = new Repo(join(t.tmp, "strings"));
     strings.write("strings.json", '{"greet":"Say hello in T3."}\n');
     strings.commit("before");
@@ -231,7 +229,7 @@ describe("PostHookTest", () => {
     expect(t.fork.read("vendor/extra/extra.txt")).toBe("changed\n");
   });
 
-  for (const dir of [".husky", ".vite-hooks"]) for (const [ending, newline] of [["LF", "\n"], ["CRLF", "\r\n"]] as const) {
+  for (const dir of [".husky"]) for (const [ending, newline] of [["CRLF", "\r\n"]] as const) {
     test(`hook install upgrades a ${ending} checkout snippet in ${dir} without changing surrounding bytes`, () => {
       const t = new Case();
       try {

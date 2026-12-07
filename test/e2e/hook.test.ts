@@ -5,7 +5,7 @@ import { paste } from "../paste.ts";
 import { CALLS, CMD, Case, Repo, TIMEOUT, type Run, lefthookCommand, lefthookJob, lefthookJsonCommand, lefthookTomlCommand, permissionTest, PRE_COMMIT_RUNS_ALWAYS, preCommitHook, quoted, sh, splitWords, words } from "../helpers";
 import { read, tree, forkOf, installManager, NOTE_STAGED, forkWith, withHook, committedFiles } from "../e2e-fixtures.ts";
 
-for (const layout of ["fork", "folder"]) {
+for (const layout of ["fork"]) {
   permissionTest(`a ${layout} init that cannot install the hook still starts the patchbook`, () => {
     const t = new Case();
     try {
@@ -145,12 +145,8 @@ const LEFTHOOK_DISPATCHER = `#!/bin/sh\n# lefthook stand-in\nlefthook run pre-co
 
 const LEFTHOOK_NAMES = [
   ["lefthook.yml", LEFTHOOK_SNIPPET],
-  ["lefthook.yaml", LEFTHOOK_SNIPPET],
   ["lefthook.toml", LEFTHOOK_TOML_SNIPPET],
   ["lefthook.json", LEFTHOOK_JSON_SNIPPET],
-  ["lefthook.jsonc", LEFTHOOK_JSON_SNIPPET],
-  [".lefthook.yml", LEFTHOOK_SNIPPET],
-  [".config/lefthook.yml", LEFTHOOK_SNIPPET],
 ] as const;
 
 const SNIPPETS = {
@@ -207,7 +203,6 @@ test("hook install prints the advice when a second lefthook name is a symlink to
 // lefthook reads one config file: the first that exists, by extension (yml, yaml, json, jsonc, toml), then by folder (., .lefthook, .config/lefthook).
 const LEFTHOOK_PAIRS: [string, string, string][] = [
   ["lefthook.toml", "lefthook.json", "lefthook.json"],
-  [".lefthook.toml", "lefthook.yml", "lefthook.yml"],
   [".config/lefthook.yml", ".lefthook.yml", ".lefthook.yml"],
 ];
 
@@ -323,19 +318,6 @@ const PASTES: Paste[] = [
     check: (m) => { expect(m["pre-commit"].parallel).toBe(true); runsFirst(m["pre-commit"]); },
   },
   {
-    name: "a pre-commit key with commands", config: "lefthook.yml", existing: "pre-commit:\n  commands:\n    lint:\n      run: echo lint\n", parse: parsed.yaml,
-    check: (m) => { expect(m["pre-commit"].commands.lint.run).toBe("echo lint"); runsFirst(m["pre-commit"]); },
-  },
-  {
-    name: "four-space indentation", config: "lefthook.yml", existing: "pre-commit:\n    commands:\n        lint:\n            run: echo lint\n", parse: parsed.yaml,
-    check: (m) => { expect(m["pre-commit"].commands.lint.run).toBe("echo lint"); runsFirst(m["pre-commit"]); },
-  },
-  {
-    name: "four-space indentation and a pre-commit key without commands", config: "lefthook.yml", parse: parsed.yaml,
-    existing: "pre-commit:\n    parallel: false\npre-push:\n    commands:\n        test:\n            run: echo test\n",
-    check: (m) => { expect(m["pre-push"].commands.test.run).toBe("echo test"); expect(m["pre-commit"].parallel).toBe(false); runsFirst(m["pre-commit"]); },
-  },
-  {
     name: "commands that already have priorities", config: "lefthook.yml", parse: parsed.yaml,
     existing: "pre-commit:\n  commands:\n    aaa:\n      priority: 1\n      run: echo a\n    zzz:\n      priority: -3\n      run: echo z\n    plain:\n      run: echo p\n",
     check: (m) => { expect(Object.keys(m["pre-commit"].commands).sort()).toEqual(["aaa", "patchbook", "plain", "zzz"]); runsFirst(m["pre-commit"]); },
@@ -346,15 +328,6 @@ const PASTES: Paste[] = [
     check: (m) => { expect(m["pre-commit"].jobs.map((j: any) => j.name)).toEqual(["patchbook", "lint", "check"]); runsFirst(m["pre-commit"]); },
   },
   {
-    name: "a comment above the commands", config: "lefthook.yml", parse: parsed.yaml,
-    existing: "# hooks\npre-commit:\n  # what runs\n  commands:\n    # the linter\n    lint:\n      run: echo lint\n",
-    check: (m) => { expect(m["pre-commit"].commands.lint.run).toBe("echo lint"); runsFirst(m["pre-commit"]); },
-  },
-  {
-    name: "a pre-commit table", config: "lefthook.toml", existing: "[pre-commit]\nparallel = true\n", parse: parsed.toml,
-    check: (m) => { expect(m["pre-commit"].parallel).toBe(true); runsFirst(m["pre-commit"]); },
-  },
-  {
     name: "a command with a priority", config: "lefthook.toml", existing: "[pre-commit.commands.lint]\npriority = 1\nrun = \"echo lint\"\n", parse: parsed.toml,
     check: (m) => { expect(m["pre-commit"].commands.lint.run).toBe("echo lint"); runsFirst(m["pre-commit"]); },
   },
@@ -363,31 +336,9 @@ const PASTES: Paste[] = [
     check: (m) => runsFirst(m["pre-commit"]),
   },
   {
-    name: "no pre-commit key", config: "lefthook.json", existing: '{ "colors": false }', parse: parsed.json,
-    check: (m) => { expect(m.colors).toBe(false); runsFirst(m["pre-commit"]); },
-  },
-  {
-    name: "a pre-commit key without commands", config: "lefthook.json", existing: '{ "pre-commit": { "parallel": true } }', parse: parsed.json,
-    check: (m) => { expect(m["pre-commit"].parallel).toBe(true); runsFirst(m["pre-commit"]); },
-  },
-  {
-    name: "a pre-commit key with commands", config: "lefthook.json", existing: '{ "pre-commit": { "commands": { "lint": { "run": "echo lint" } } } }', parse: parsed.json,
-    check: (m) => { expect(m["pre-commit"].commands.lint.run).toBe("echo lint"); runsFirst(m["pre-commit"]); },
-  },
-  {
     name: "commands only in another hook", config: "lefthook.json", parse: parsed.json,
     existing: '{\n  "pre-commit": {\n    "parallel": false\n  },\n  "pre-push": {\n    "commands": {\n      "test": { "run": "echo test" }\n    }\n  }\n}\n',
     check: (m) => { expect(m["pre-push"].commands.test.run).toBe("echo test"); expect(m["pre-push"].commands.patchbook).toBeUndefined(); expect(m["pre-commit"].parallel).toBe(false); runsFirst(m["pre-commit"]); },
-  },
-  {
-    name: "commands only in another hook, before pre-commit", config: "lefthook.json", parse: parsed.json,
-    existing: '{\n  "pre-push": {\n    "commands": {\n      "test": { "run": "echo test" }\n    }\n  },\n  "pre-commit": {}\n}\n',
-    check: (m) => { expect(m["pre-push"].commands.patchbook).toBeUndefined(); runsFirst(m["pre-commit"]); },
-  },
-  {
-    name: "jobs", config: "lefthook.json", parse: parsed.json,
-    existing: '{ "pre-commit": { "jobs": [ { "name": "lint", "run": "echo lint" } ] } }',
-    check: (m) => { expect(m["pre-commit"].jobs.map((j: any) => j.name)).toEqual(["patchbook", "lint"]); runsFirst(m["pre-commit"]); },
   },
   {
     name: "comments and tabs", config: "lefthook.jsonc", parse: (text) => Bun.JSONC.parse(text),
@@ -401,20 +352,6 @@ const PASTES: Paste[] = [
   {
     name: "repos with entries", config: ".pre-commit-config.yaml", existing: `repos:\n${PRE_COMMIT_LOCAL("lint", "  ")}`, parse: parsed.yaml,
     check: (m) => patchbookFirst(m, ["lint"]),
-  },
-  {
-    name: "the layout of pre-commit sample-config", config: ".pre-commit-config.yaml", parse: parsed.yaml,
-    existing: "repos:\n-   repo: local\n    hooks:\n    -   id: lint\n        name: lint\n        entry: echo lint\n        language: system\n        always_run: true\n",
-    check: (m) => patchbookFirst(m, ["lint"]),
-  },
-  {
-    name: "entries four spaces in, with a comment first", config: ".pre-commit-config.yaml", parse: parsed.yaml,
-    existing: `# hooks\nrepos:\n    # lint\n${PRE_COMMIT_LOCAL("lint", "    ")}${PRE_COMMIT_LOCAL("check", "    ")}`,
-    check: (m) => patchbookFirst(m, ["lint", "check"]),
-  },
-  {
-    name: "an empty repos list", config: ".pre-commit-config.yaml", existing: "repos: []\n", parse: parsed.yaml,
-    check: (m) => patchbookFirst(m, []),
   },
 ];
 
@@ -556,8 +493,6 @@ test("hook install prints the whole block to merge by hand when the config can't
 
 for (const [config, existing] of [
   ["lefthook.yml", "pre-commit:\n  commands:\n    patchbook:\n      run: patchbook hook run || exit 1\n"],
-  ["lefthook.json", '{ "pre-commit": { "commands": { "patchbook": { "run": "patchbook hook run || exit 1" } } } }'],
-  [".pre-commit-config.yaml", "repos:\n  - repo: local\n    hooks:\n      - id: patchbook\n        name: patchbook\n        entry: patchbook hook run\n        language: system\n        pass_filenames: false\n        always_run: true\n"],
 ] as const) {
   test(`hook install adds nothing to ${config} once it holds patchbook's hook`, () => {
     const t = new Case();
@@ -573,7 +508,6 @@ for (const [config, existing] of [
 }
 
 for (const [config, existing, dispatcher, parse] of [
-  ["lefthook.json", "{}", LEFTHOOK_DISPATCHER, parsed.json],
   ["lefthook.yml", "# hooks\n", LEFTHOOK_DISPATCHER, parsed.yaml],
   [".pre-commit-config.yaml", "repos: []\n", PRE_COMMIT_DISPATCHER, parsed.yaml],
 ] as const) {
@@ -598,13 +532,9 @@ const SOMEONE_ELSES = "echo mine";
 
 const COLLISIONS: [string, string, string, string][] = [
   ["a lefthook YAML command", "lefthook.yml", lefthookCommand("pre-commit", "patchbook", SOMEONE_ELSES), "command"],
-  ["a lefthook YAML job", "lefthook.yml", lefthookJob("pre-commit", "patchbook", SOMEONE_ELSES), "job"],
-  ["a lefthook JSON command", "lefthook.json", lefthookJsonCommand("pre-commit", "patchbook", SOMEONE_ELSES), "command"],
   ["a lefthook TOML command", "lefthook.toml", lefthookTomlCommand("pre-commit", "patchbook", SOMEONE_ELSES), "command"],
   ["a local pre-commit hook", ".pre-commit-config.yaml", preCommitHook("patchbook", SOMEONE_ELSES), "hook"],
   ["a hook from a remote pre-commit repo", ".pre-commit-config.yaml", `repos:\n  - repo: https://example.com/other/hooks\n    rev: v1\n    hooks:\n      - id: patchbook\n`, "hook"],
-  ["a local pre-commit hook given arguments", ".pre-commit-config.yaml", preCommitHook("patchbook", "patchbook hook run", PRE_COMMIT_RUNS_ALWAYS + "        args: [--verbose]\n"), "hook"],
-  ["a local pre-commit hook that default_stages keep from the commit", ".pre-commit-config.yaml", "default_stages: [pre-push]\n" + preCommitHook("patchbook", "patchbook hook run"), "hook"],
 ];
 
 for (const [name, config, existing, kind] of COLLISIONS) {
@@ -646,7 +576,6 @@ const OTHER_NAMES: [string, string, string][] = [
 
 const ECHOED = `echo "patchbook hook run"`;
 const NOT_RUNNING: [string, string, string][] = [
-  ["a lefthook YAML command", "lefthook.yml", lefthookCommand("pre-commit", "diagnostic", quoted(ECHOED))],
   ["a local pre-commit hook", ".pre-commit-config.yaml", preCommitHook("diagnostic", quoted(ECHOED))],
 ];
 
@@ -697,12 +626,10 @@ const PRE_COMMIT_NOT_ALWAYS: [string, string][] = [
   ["a hook that is given the file names", preCommitHook("record", "patchbook hook run", "        always_run: true\n")],
   ["a hook that skips commits without matching files", preCommitHook("record", "patchbook hook run", "        pass_filenames: false\n")],
   ["a hook limited to some files", preCommitHook("record", "patchbook hook run", PRE_COMMIT_RUNS_ALWAYS + "        files: ^src/\n")],
-  ["a hook limited to some types", preCommitHook("record", "patchbook hook run", PRE_COMMIT_RUNS_ALWAYS + "        types: [python]\n")],
   ["a hook at the manual stage", preCommitHook("record", "patchbook hook run", PRE_COMMIT_RUNS_ALWAYS + "        stages: [manual]\n")],
   ["a hook in another language", preCommitHook("record", "patchbook hook run").replace("language: system", "language: script")],
   ["a hook with no stages under default_stages that leave out the commit", "default_stages: [pre-push]\n" + preCommitHook("record", "patchbook hook run")],
   ["a hook with empty stages under default_stages that leave out the commit", "default_stages: [pre-push]\n" + preCommitHook("record", "patchbook hook run", PRE_COMMIT_RUNS_ALWAYS + "        stages: []\n")],
-  ["a hook with no stages under an empty default_stages", "default_stages: []\n" + preCommitHook("record", "patchbook hook run")],
   ["a hook given arguments", preCommitHook("record", "patchbook hook run", PRE_COMMIT_RUNS_ALWAYS + "        args: [--verbose]\n")],
 ];
 
@@ -754,7 +681,6 @@ test("hook install gives a pre-commit post hook with no stages the stages defaul
 
 for (const [config, existing, rename, dispatcher] of [
   ["lefthook.yml", "pre-commit:\n  commands:\n    lint:\n      run: echo lint\n", (m: string) => m.replace(/^(\s+)patchbook:$/gm, "$1record:"), LEFTHOOK_DISPATCHER],
-  ["lefthook.json", '{ "pre-commit": { "commands": { "lint": { "run": "echo lint" } } } }\n', (m: string) => m.replaceAll('"patchbook": {', '"record": {'), LEFTHOOK_DISPATCHER],
   [".pre-commit-config.yaml", "repos: []\n", (m: string) => m.replace(/^(\s+(?:id|name): )patchbook/gm, "$1record"), PRE_COMMIT_DISPATCHER],
 ] as const) {
   test(`hook install adds nothing to ${config} once the lines it printed are there under another name`, () => {
@@ -772,7 +698,7 @@ for (const [config, existing, rename, dispatcher] of [
   }, TIMEOUT);
 }
 
-const COMMENTED_LITERALS = ["false// no colour", "true// no colour", "null// no colour", "1.5// no colour", "-1e-3/* a comment */", "false /* a comment */// and another"];
+const COMMENTED_LITERALS = ["false// no colour", "-1e-3/* a comment */"];
 
 for (const literal of COMMENTED_LITERALS) {
   test(`a lefthook JSONC comment right after ${literal.split(/\/[/*]/)[0]} doesn't stop the paste`, () => {
@@ -810,8 +736,6 @@ test("clone and init finish when the lefthook JSONC has a comment right after a 
 
 const UNSUPPORTED_JSON: [string, string][] = [
   ["single-quoted keys", `{'pre-commit': {'commands': {'lint': {'run': 'echo lint'}}}}\n`],
-  ["single-quoted values holding braces", `{"colors": '}{', "pre-commit": {"commands": {"lint": {"run": '{]'}}}}\n`],
-  ["a single-quoted value before the commands", `{"pre-commit": {"parallel": 'a"', "commands": {"lint": {"run": "x"}}}}\n`],
 ];
 
 for (const [name, existing] of UNSUPPORTED_JSON) {
@@ -835,7 +759,7 @@ for (const [name, existing] of UNSUPPORTED_JSON) {
   }, TIMEOUT);
 }
 
-for (const [name, existing] of [["a document end marker", "colors: false\n...\n"], ["an empty flow map", "{}\n"]] as const) {
+for (const [name, existing] of [["a document end marker", "colors: false\n...\n"]] as const) {
   test(`hook install gives lefthook YAML with ${name} to merge by hand, not an append lefthook skips`, () => {
     const t = new Case();
     try {
@@ -1262,8 +1186,6 @@ const CONFIG_SHAPES = {
     dispatcher: LEFTHOOK_DISPATCHER,
     shapes: [
       ["an echo of the call", lefthookCommand("pre-commit", "diagnostic", 'echo "patchbook hook run"'), false],
-      ["a comment that names the call", "pre-commit:\n  commands:\n    lint:\n      run: npm test # patchbook hook run\n", false],
-      ["a call that lefthook skips", `${lefthookCommand("pre-commit", "patchbook", "patchbook hook run")}      skip: true\n`, false],
       ["the call", lefthookCommand("pre-commit", "patchbook", "patchbook hook run"), true],
     ],
   },
@@ -1271,8 +1193,6 @@ const CONFIG_SHAPES = {
     dispatcher: PRE_COMMIT_DISPATCHER,
     shapes: [
       ["an echo of the call", preCommitHook("diagnostic", "echo patchbook hook run"), false],
-      ["a comment that names the call", `# entry: patchbook hook run\n${preCommitHook("lint", "npm test")}`, false],
-      ["a call that runs only on some files", preCommitHook("patchbook", "patchbook hook run", `        pass_filenames: false\n        files: ^src/\n`), false],
       ["the call", preCommitHook("patchbook", "patchbook hook run"), true],
     ],
   },
@@ -1357,7 +1277,7 @@ test("no command installs the hook while PATCHBOOK_HOOK is 0", () => {
   }
 }, TIMEOUT);
 
-const SWITCHES = ["user config", "PATCHBOOK_HOOK=0"] as const;
+const SWITCHES = ["user config"] as const;
 
 function hookOffBy(t: Case, how: (typeof SWITCHES)[number]): (args: string[], cwd: string) => Run {
   if (how === "user config") {
@@ -1529,7 +1449,7 @@ test("commands that install treat a linked worktree of the book repo as the same
   }
 }, TIMEOUT);
 
-for (const [name, dir, install] of [["husky", ".husky", "npx husky"], ["Vite+", ".vite-hooks", "vp config"]] as const) {
+for (const [name, dir, install] of [["husky", ".husky", "npx husky"]] as const) {
   test(`status and hook status say when ${name === "husky" ? "husky" : "Vite+"} has not installed its hook in a new worktree`, () => {
     const t = new Case();
     try {

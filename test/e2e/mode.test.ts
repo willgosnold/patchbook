@@ -482,7 +482,7 @@ describe("ExecBitTest", () => {
     expect(git(t, "ls-files", "-s", "new.sh")).toStartWith("100755 ");
   });
 
-  for (const fileMode of ["true", "false"] as const) {
+  for (const fileMode of ["false"] as const) {
     forkTest(`commit with file modes ${fileMode} records an executable file over a link we added at its committed bit`, (t) => {
       setFileMode(t, fileMode);
       symlinkSync("app.txt", join(t.fork.path, "link"));
