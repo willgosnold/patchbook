@@ -76,7 +76,7 @@ If your scope assessment suggests a single-commit trivial target where the PR de
 
 ## Step 4. Synthesize
 
-Spawn one synthesizer with `delegate_task`. Model: the `why synthesizer` line, default `claudeAgent/claude-opus-5-5 high`. It gets:
+Spawn one synthesizer with `delegate_task`. Model: the `why synthesizer` line, default `claudeAgent/claude-opus-5-6 high`. It gets:
 
 ## Step 5. Present
 
