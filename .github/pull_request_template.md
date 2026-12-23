@@ -18,4 +18,4 @@ Fixes #
 
 <!-- What you ran and what you saw, before and after. Name the tests you added. Say what you couldn't check, such as macOS or Windows. -->
 
-<!-- If an agent wrote the code, end with the model and tool, such as "Written with Claude Opus 5.5 in Claude Code". -->
+<!-- If an agent wrote the code, end with the model and tool, such as "Written with Claude Opus 5.6 in Claude Code". -->
